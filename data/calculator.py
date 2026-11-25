@@ -279,10 +279,12 @@ def calculate_daily_room_costs(
     result["SR_Received_On_Date"] = result["Date"].map(sr_by_date).fillna(0.0)
     mtd_sr_spend = float(sr_by_date.sum())
     mtd_room_nights = int(result["Room_Nights"].sum())
-    sr_rate = mtd_sr_spend / mtd_room_nights
+    # NaN instead of ZeroDivisionError when no room nights saved yet
+    sr_rate = mtd_sr_spend / mtd_room_nights if mtd_room_nights > 0 else float("nan")
+    nightly_divisor = result["Room_Nights"].replace(0, float("nan"))
 
     for column in EXPENSE_COLUMNS:
-        result[f"{column}_Per_Room"] = result[column] / result["Room_Nights"]
+        result[f"{column}_Per_Room"] = result[column] / nightly_divisor
     result["MTD_SR_Spend"] = mtd_sr_spend
     result["MTD_Room_Nights"] = mtd_room_nights
     result["SR_Per_Room"] = sr_rate
@@ -311,7 +313,9 @@ def calculate_daily_room_costs(
     else:
         category_totals["Other"] = mtd_sr_spend
     for category, column in sr_category_columns.items():
-        result[column] = category_totals[category] / mtd_room_nights
+        result[column] = (
+            category_totals[category] / mtd_room_nights if mtd_room_nights > 0 else float("nan")
+        )
     expense_complete = result[EXPENSE_COLUMNS].notna().all(axis=1)
     room_cost_complete = expense_complete & result["Room_Nights"].notna()
     result["Total_Cost_Per_Room"] = (
@@ -343,6 +347,8 @@ def calculate_daily_room_costs(
         "Electricity_Per_Room": float(result.loc[result["Room_Nights"].notna(), "Electricity"].sum(min_count=1)) / mtd_room_nights if result["Room_Nights"].notna().all() and result["Electricity"].notna().all() else float("nan"),
         "Linen_Laundry_Per_Room": float(result.loc[result["Room_Nights"].notna(), "Linen_Laundry"].sum(min_count=1)) / mtd_room_nights if result["Room_Nights"].notna().all() and result["Linen_Laundry"].notna().all() else float("nan"),
         "SR_Per_Room": sr_rate,
-        "Total_Cost_Per_Room": monthly_total_room_cost / mtd_room_nights,
+        "Total_Cost_Per_Room": (
+            monthly_total_room_cost / mtd_room_nights if mtd_room_nights > 0 else float("nan")
+        ),
     }])
     return result, monthly, warnings
