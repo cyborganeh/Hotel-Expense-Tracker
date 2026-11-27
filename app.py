@@ -38,12 +38,6 @@ st.set_page_config(
 )
 
 # ---------------------------------------------------------------------------
-# Authentication gate
-# ---------------------------------------------------------------------------
-if not require_auth():
-    st.stop()
-
-# ---------------------------------------------------------------------------
 # Theme state
 # ---------------------------------------------------------------------------
 if "theme_mode" not in st.session_state:
@@ -81,47 +75,59 @@ st.session_state["plotly_text_color"] = "#E8EEE8" if is_dark else "#202820"
 # a script-injected html[data-theme] attribute is not reliable in Streamlit.
 if is_dark:
     theme_tokens = """
-        --bg-main: #111713;
-        --bg-card: #171F19;
-        --bg-card-hover: #1E2A22;
-        --bg-sidebar: #0D130F;
-        --text-main: #F0F5EF;
-        --text-muted: #B8C4B8;
-        --border-subtle: rgba(225, 238, 226, 0.18);
-        --border-hover: rgba(139, 174, 114, 0.65);
-        --accent: #8BAE72;
-        --text-on-accent: #142018;
-        --delta-pos: #8FC18B;
-        --delta-neg: #E28C78;
-        --card-shadow: 0 2px 8px rgba(0,0,0,0.25);
-        --card-shadow-hover: 0 4px 16px rgba(0,0,0,0.35);
+        --bg-main: #0F1115;
+        --bg-card: #1A1E25;
+        --bg-card-hover: #222833;
+        --bg-sidebar: #0B0D10;
+        --text-main: #F2F4F6;
+        --text-muted: #A6AEBA;
+        --border-subtle: rgba(255, 255, 255, 0.14);
+        --border-hover: rgba(217, 182, 115, 0.60);
+        --accent: #D9B673;
+        --accent-fill: #C9A45F;
+        --text-on-accent: #14161A;
+        --delta-pos: #86C79A;
+        --delta-neg: #F09A85;
+        --card-shadow: 0 1px 2px rgba(0,0,0,0.50), 0 8px 24px rgba(0,0,0,0.45);
+        --card-shadow-hover: 0 2px 6px rgba(0,0,0,0.55), 0 14px 34px rgba(0,0,0,0.55);
     """
 else:
     theme_tokens = """
-        --bg-main: #F3F5F0;
+        --bg-main: #FAF8F4;
         --bg-card: #FFFFFF;
-        --bg-card-hover: #EEF3EB;
-        --bg-sidebar: #F8F9F6;
-        --text-main: #1A2018;
-        --text-muted: #4A5648;
-        --border-subtle: #D8DED6;
-        --border-hover: rgba(85, 122, 62, 0.55);
-        --accent: #557A3E;
+        --bg-card-hover: #FBF8F2;
+        --bg-sidebar: #F4F0E8;
+        --text-main: #1B1F24;
+        --text-muted: #5F6672;
+        --border-subtle: #E2DCD1;
+        --border-hover: rgba(169, 129, 63, 0.55);
+        --accent: #A9813F;
+        --accent-fill: #8E6E3E;
         --text-on-accent: #FFFFFF;
-        --delta-pos: #39723C;
-        --delta-neg: #B44735;
-        --card-shadow: 0 1px 4px rgba(0,0,0,0.08);
-        --card-shadow-hover: 0 2px 12px rgba(0,0,0,0.12);
+        --delta-pos: #2F7A4F;
+        --delta-neg: #B4462F;
+        --card-shadow: 0 1px 2px rgba(27,31,36,0.05), 0 8px 24px rgba(27,31,36,0.06);
+        --card-shadow-hover: 0 2px 6px rgba(27,31,36,0.08), 0 16px 40px rgba(27,31,36,0.10);
     """
 
 st.markdown(f"""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap');
 
     :root {{
 {theme_tokens}
         --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        --font-serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
         --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+        --radius-card: 14px;
+
+        /* Streamlit's own theme vars -> our tokens, so native widgets/text
+           follow the in-app light/dark toggle instead of config.toml. */
+        --primary-color: var(--accent-fill);
+        --background-color: var(--bg-main);
+        --secondary-background-color: var(--bg-card);
+        --text-color: var(--text-main);
+        --font: var(--font-sans);
     }}
 </style>
 """, unsafe_allow_html=True)
@@ -140,8 +146,126 @@ st.markdown(f"<style>{ui_components.get_metric_card_css()}</style>", unsafe_allo
 
 # Streamlit's base theme is fixed in .streamlit/config.toml, so light mode
 # needs explicit overrides to keep native widgets legible.
-if not is_dark:
-    st.markdown(f"<style>{ui_components.get_light_mode_css()}</style>", unsafe_allow_html=True)
+# Widget-level patch layer is token-driven, so it applies in BOTH modes.
+# (Injected only in light before -> native widgets kept config.toml's light
+#  colors in dark mode: dark-on-dark and white-on-white text.)
+st.markdown(f"<style>{ui_components.get_light_mode_css()}</style>", unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# Brand shell — serif display headings, refined sidebar nav, brass actions
+# (token-driven so it follows light/dark automatically)
+# ---------------------------------------------------------------------------
+st.markdown("""
+<style>
+    /* Page canvas: warm ivory (light) / deep charcoal (dark) from tokens */
+    .stApp { background: var(--bg-main) !important; }
+    .stApp, .stApp * { font-variant-numeric: tabular-nums; }
+
+    /* Display typography */
+    .main-header, h1, h2, .sidebar-brand .brand-name {
+        font-family: var(--font-serif) !important;
+        font-weight: 600 !important;
+        letter-spacing: -0.01em !important;
+    }
+
+    /* Sidebar shell */
+    [data-testid="stSidebar"] { background: var(--bg-sidebar) !important; }
+    .sidebar-brand { border-bottom: 1px solid var(--border-subtle) !important; }
+    .sidebar-brand .brand-role {
+        text-transform: uppercase; letter-spacing: 0.14em;
+        font-size: 0.66rem !important; color: var(--accent) !important;
+        margin-top: 3px;
+    }
+
+    /* Native radio -> pill navigation */
+    [data-testid="stSidebar"] [data-testid="stRadio"] > div[role="radiogroup"] {
+        gap: 4px;
+    }
+    [data-testid="stSidebar"] [data-testid="stRadio"] label {
+        background: transparent !important;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        padding: 9px 12px !important;
+        transition: background 160ms ease, border-color 160ms ease;
+    }
+    [data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+        background: var(--bg-card);
+        border-color: var(--border-subtle);
+    }
+    [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
+        background: var(--bg-card);
+        border-color: var(--border-subtle);
+        box-shadow: var(--card-shadow);
+    }
+    [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) p {
+        color: var(--text-main) !important;
+        font-weight: 600 !important;
+    }
+
+    /* Primary action = brass */
+    [data-testid="stBaseButton-primary"],
+    [data-testid="stBaseButton-primaryFormSubmit"],
+    .stFormSubmitButton button[kind="primary"] {
+        background: linear-gradient(180deg, var(--accent), var(--accent-fill)) !important;
+        border: 1px solid rgba(0,0,0,0.06) !important;
+        color: var(--text-on-accent) !important;
+        border-radius: 11px !important;
+        font-weight: 600 !important;
+        letter-spacing: 0.01em;
+        box-shadow: 0 8px 20px rgba(176,141,87,0.28) !important;
+        transition: transform 160ms ease, box-shadow 160ms ease;
+    }
+    [data-testid="stBaseButton-primary"]:hover,
+    [data-testid="stBaseButton-primaryFormSubmit"]:hover,
+    .stFormSubmitButton button[kind="primary"]:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 12px 26px rgba(176,141,87,0.36) !important;
+    }
+    /* Streamlit wraps button labels in spans — force the readable label color */
+    [data-testid="stBaseButton-primary"] *,
+    [data-testid="stBaseButton-primaryFormSubmit"] *,
+    .stFormSubmitButton button[kind="primary"] * {
+        color: var(--text-on-accent) !important;
+    }
+    [data-testid="stBaseButton-secondary"] {
+        border-radius: 11px !important;
+        border-color: var(--border-subtle) !important;
+        background: var(--bg-card) !important;
+    }
+
+    /* Inputs */
+    [data-baseweb="input"] > div, [data-baseweb="select"] > div,
+    [data-testid="stTextInputRootElement"] {
+        border-radius: 11px !important;
+    }
+
+    /* Tabs: quiet underline in brass */
+    .stTabs [role="tab"][aria-selected="true"] {
+        color: var(--accent) !important;
+        border-bottom: 2px solid var(--accent) !important;
+    }
+
+    /* Multi-select: keep the field dark/light with the rest, chips on brass */
+    [data-testid="stMultiSelectTagsContainer"] span[role="group"] {
+        background-color: var(--bg-card) !important;
+        color: var(--text-main) !important;
+    }
+    [data-testid="stMultiSelectTagsContainer"] span[role="group"] > span {
+        background-color: var(--accent-fill) !important;
+    }
+    [data-testid="stMultiSelectTagsContainer"] span[role="group"] > span,
+    [data-testid="stMultiSelectTagsContainer"] span[role="group"] span {
+        color: var(--text-on-accent) !important;
+        font-weight: 600;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# Authentication gate — after the theme so the login card inherits the tokens
+# ---------------------------------------------------------------------------
+if not require_auth():
+    st.stop()
 
 # ---------------------------------------------------------------------------
 # Data directory setup

@@ -131,33 +131,31 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .metric-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 0;
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+    gap: 16px;
     margin: 0 0 var(--space-4);
-    border-top: 1px solid var(--border-subtle);
-    border-bottom: 1px solid var(--border-subtle);
-    background: var(--bg-card);
+    background: transparent;
 }
 .metric-card {
-    background-color: transparent !important;
-    border: 0 !important;
-    border-right: 1px solid var(--border-subtle) !important;
-    border-radius: 0;
-    padding: 16px 20px;
+    background-color: var(--bg-card) !important;
+    border: 1px solid var(--border-subtle) !important;
+    border-radius: var(--radius-card, 14px);
+    padding: 18px 18px 16px;
     box-shadow: var(--card-shadow) !important;
     color: var(--text-main) !important;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    min-height: 90px;
-    transition: background-color 200ms ease, box-shadow 200ms ease;
+    min-height: 108px;
+    transition: background-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
 }
 .metric-card:hover {
     background-color: var(--bg-card-hover) !important;
     box-shadow: var(--card-shadow-hover) !important;
+    transform: translateY(-1px);
 }
-.metric-card:last-child { border-right: 0 !important; }
+.metric-card:last-child { border-right: 1px solid var(--border-subtle) !important; }
 .metric-card-primary .metric-value {
     font-size: 1.95rem !important;
     background: linear-gradient(135deg, var(--text-main) 0%, var(--accent) 100%);
@@ -166,9 +164,9 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
     background-clip: text;
 }
 .metric-card .metric-label {
-    font-size: var(--type-caption);
+    font-size: 0.68rem;
     font-weight: 600;
-    letter-spacing: 0;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--text-muted) !important;
     margin-bottom: var(--space-1);
@@ -182,22 +180,29 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
     font-variant-numeric: tabular-nums;
 }
 .metric-card .metric-delta {
-    font-size: var(--type-small);
-    font-weight: 500;
-    margin-top: var(--space-1);
-    display: flex;
+    font-size: 0.72rem;
+    font-weight: 600;
+    margin-top: var(--space-2);
+    display: inline-flex;
+    align-self: flex-start;
     align-items: center;
-    gap: var(--space-1);
-    line-height: 1.4;
+    gap: 5px;
+    line-height: 1.2;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(127, 128, 133, 0.10);
 }
 .metric-card .metric-delta.delta-pos {
     color: var(--delta-pos) !important;
+    background: color-mix(in srgb, var(--delta-pos) 14%, transparent);
 }
 .metric-card .metric-delta.delta-neg {
     color: var(--delta-neg) !important;
+    background: color-mix(in srgb, var(--delta-neg) 14%, transparent);
 }
 .metric-card .metric-delta.delta-neutral {
     color: var(--text-muted) !important;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .stTabs [role="tablist"],
@@ -308,10 +313,8 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
     [data-testid="stAppViewContainer"] > .main .block-container {
         padding: 1.25rem 1rem 2rem;
     }
-    .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .metric-card { min-height: 76px; padding: 10px 12px; }
-    .metric-card:nth-child(2n) { border-right: 0 !important; }
-    .metric-card:nth-child(n+3) { border-top: 1px solid var(--border-subtle) !important; }
+    .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .metric-card { min-height: 84px; padding: 14px 14px 12px; }
     .metric-card .metric-value { font-size: 1.35rem; }
     .stTabs [role="tablist"],
     .stTabs [data-baseweb="tab-list"] {
