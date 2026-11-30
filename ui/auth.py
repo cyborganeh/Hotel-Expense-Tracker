@@ -49,10 +49,10 @@ _LOGIN_CSS = """
             radial-gradient(90% 60% at 50% -12%, color-mix(in srgb, var(--accent) 22%, transparent) 0%, transparent 62%),
             var(--bg-main) !important;
     }
-    [data-testid="stMain"] { padding-top: 8vh; }
+    [data-testid="stMain"] { padding-top: 3.5vh; }
     [data-testid="stMainBlockContainer"] {
         max-width: 440px;
-        padding: 38px 36px 30px;
+        padding: 30px 34px 24px;
         background: var(--bg-card);
         border: 1px solid var(--border-subtle);
         border-radius: 20px;
@@ -60,9 +60,9 @@ _LOGIN_CSS = """
     }
 
     /* Head */
-    .login-head { text-align: center; margin-bottom: 24px; }
+    .login-head { text-align: center; margin-bottom: 18px; }
     .login-mark {
-        width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 16px;
+        width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 16px;
         display: flex; align-items: center; justify-content: center;
         font-family: var(--font-serif); font-weight: 700; font-size: 26px;
         color: #17130C; background: linear-gradient(145deg, #E4C68A, #A9813F);
@@ -76,7 +76,7 @@ _LOGIN_CSS = """
 
     /* Body */
     .login-title { font-family: var(--font-serif); font-size: 1.3rem; font-weight: 600; color: var(--text-main); margin: 0 0 4px; }
-    .login-lead { color: var(--text-muted); font-size: 0.85rem; line-height: 1.6; margin: 0 0 18px; }
+    .login-lead { color: var(--text-muted); font-size: 0.85rem; line-height: 1.6; margin: 0 0 14px; }
 
     /* Native form inside the card */
     [data-testid="stForm"] { border: 0 !important; padding: 0 !important; background: transparent !important; }
@@ -99,15 +99,36 @@ _LOGIN_CSS = """
     /* Foot */
     .login-foot {
         display: flex; justify-content: flex-end; align-items: center;
-        margin-top: 20px; padding-top: 14px;
+        margin-top: 14px; padding-top: 12px;
         border-top: 1px solid var(--border-subtle);
-        font-size: 0.68rem; color: var(--text-muted);
+        font-size: 0.76rem; color: var(--text-muted);
     }
     .login-foot b { color: var(--accent); }
 
+    /* Recovery / help line under the form */
+    .login-help {
+        text-align: center; margin-top: 14px;
+        font-size: 0.8rem; color: var(--text-muted);
+    }
+    .login-help b { color: var(--accent); font-weight: 600; }
+
+    /* Login-scoped submit: constant bright brass + dark ink beats 4.5:1 in both modes */
+    [data-testid="stFormSubmitButton"] button[kind="primary"] {
+        background: linear-gradient(180deg, #D9B673, #BE9957) !important;
+        color: #17130C !important;
+    }
+    [data-testid="stFormSubmitButton"] button[kind="primary"] * {
+        color: #17130C !important;
+    }
+
+    /* Error alert: strong danger treatment, recovers by sight */
+    .stApp:has([data-testid="stAlert"]) [data-testid="stAlert"] {
+        border-left: 4px solid #C2472E;
+    }
+
     @media (max-width: 520px) {
-        [data-testid="stMain"] { padding-top: 4vh; }
-        [data-testid="stMainBlockContainer"] { max-width: 100%; padding: 28px 22px 24px; }
+        [data-testid="stMain"] { padding-top: 2.5vh; }
+        [data-testid="stMainBlockContainer"] { max-width: 100%; padding: 24px 20px 20px; }
     }
 
     /* ── Overdrive/delight: spring + morph ── */
@@ -215,6 +236,20 @@ def require_auth() -> bool:
 
     st.markdown(_LOGIN_CSS, unsafe_allow_html=True)
 
+    # Play the entrance choreography only on the first visit; routine logins
+    # are instant. (Session flag persists across reruns for the same session.)
+    if not st.session_state.get("anim_played", False):
+        st.session_state.anim_played = True
+    else:
+        st.markdown(
+            "<style>"
+            "[data-testid='stMainBlockContainer'],.login-mark,.login-name,"
+            ".login-role,.login-title,.login-lead,.greet span"
+            "{animation:none!important;opacity:1!important}"
+            "</style>",
+            unsafe_allow_html=True,
+        )
+
     greeting = _greeting()
     greet_spans = " ".join(
         f'<span style="animation-delay:{0.10 + i * 0.07:.2f}s">{w}</span>'
@@ -247,7 +282,7 @@ def require_auth() -> bool:
 
     with st.form("login_form", clear_on_submit=True):
         password = st.text_input(
-            "Password", type="password", placeholder="Password",
+            "Password", type="password", placeholder="Masukkan kata sandi",
         )
         submitted = st.form_submit_button("Masuk", use_container_width=True, type="primary")
         if submitted:
@@ -256,10 +291,11 @@ def require_auth() -> bool:
                 st.session_state.just_logged_in = True
                 st.rerun()
             else:
-                st.error("Password salah. Coba lagi.")
+                st.error("Password salah. Coba lagi — cek Caps Lock.")
 
     st.markdown(
         """
+        <div class="login-help">Lupa sandi? Hubungi <b>admin Housekeeping</b>.</div>
         <div class="login-foot"><span>v2.1 &middot; <b>2026</b></span></div>
         """,
         unsafe_allow_html=True,
