@@ -66,9 +66,8 @@ theme_choice = st.sidebar.radio(
     horizontal=True,
     key="theme_mode_selector"
 )
-st.session_state["theme_mode"] = "dark" if "Dark" in theme_choice else "light"
+st.session_state["theme_mode"] = "dark" if theme_choice == "Dark Mode" else "light"
 is_dark = st.session_state["theme_mode"] == "dark"
-st.session_state["plotly_text_color"] = "#E8EEE8" if is_dark else "#202820"
 
 # Theme CSS variables. Tokens live here only; components consume var() so both
 # modes stay in sync. The active token set is selected at render time because
@@ -110,7 +109,14 @@ else:
         --card-shadow-hover: 0 2px 6px rgba(27,31,36,0.08), 0 16px 40px rgba(27,31,36,0.10);
     """
 
-st.markdown(f"""
+# Warm up font origins so the @import below blocks render less.
+st.markdown("""
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+""", unsafe_allow_html=True)
+
+st.markdown(f""""
+
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap');
 

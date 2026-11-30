@@ -55,10 +55,12 @@ def render_kpi_row(items: Sequence[Dict[str, Any]], num_columns: Optional[int] =
         if delta:
             tone = item.get("delta_tone", "neutral")
             prefix = ""
-            if item.get("show_arrow", False):
-                if tone == "pos" and not str(delta).startswith(("+", "▲", "↑")):
+            d = str(delta)
+            has_sign = d.lstrip().startswith(("+", "-", "▲", "▼", "↑", "↓"))
+            if (tone in ("pos", "neg") and not has_sign) or item.get("show_arrow", False):
+                if tone == "pos":
                     prefix = "↑ "
-                elif tone == "neg" and not str(delta).startswith(("-", "▼", "↓")):
+                elif tone == "neg":
                     prefix = "↓ "
             delta_html = f'<div class="metric-delta delta-{tone}">{prefix}{delta}</div>'
         card_class = "metric-card metric-card-primary" if not cards else "metric-card"
@@ -119,15 +121,22 @@ def get_plotly_template() -> str:
     return "plotly_dark" if mode == "dark" else "plotly_white"
 
 
+# Single source for Plotly color tokens per theme (mirrors CSS --text-main/grid).
+_THEME_PLOTLY = {
+    "dark": {"text": "#E8EEE8", "grid": "rgba(220,235,220,0.12)", "hover_bg": "#172019"},
+    "light": {"text": "#202820", "grid": "rgba(32,40,32,0.12)", "hover_bg": "#FFFFFF"},
+}
+
+
 def get_plotly_text_color() -> str:
     mode = st.session_state.get("theme_mode", "dark")
-    return "#E8EEE8" if mode == "dark" else "#202820"
+    return _THEME_PLOTLY[mode]["text"]
 
 
 def _plotly_axis_style() -> Dict[str, Any]:
     text_color = get_plotly_text_color()
     mode = st.session_state.get("theme_mode", "dark")
-    grid_color = "rgba(220,235,220,0.12)" if mode == "dark" else "rgba(32,40,32,0.12)"
+    grid_color = _THEME_PLOTLY[mode]["grid"]
     return {
         "automargin": True,
         "tickfont": {"color": text_color, "size": 11},
@@ -152,7 +161,7 @@ def _plotly_layout_style() -> Dict[str, Any]:
         },
         "hoverlabel": {
             "font": {"size": 12, "color": text_color},
-            "bgcolor": "#172019" if st.session_state.get("theme_mode", "dark") == "dark" else "#FFFFFF",
+            "bgcolor": _THEME_PLOTLY[st.session_state.get("theme_mode", "dark")]["hover_bg"],
             "bordercolor": "rgba(128,145,128,0.35)",
         },
     }
