@@ -276,6 +276,46 @@ def _load_zip_months() -> tuple:
     return None, ""
 
 
+def _render_summary(metrics, cat_df, top_items):
+    """Render the 'what matters this month' landing summary."""
+    budget_pct = (metrics['total_spent'] / metrics['total_budget'] * 100) if metrics['total_budget'] > 0 else 0
+    ui_components.render_kpi_row([
+        {'label': 'TOTAL SPENT', 'value': format_idr(metrics['total_spent']), 'delta': None, 'show_arrow': False},
+        {'label': 'TOTAL BUDGET', 'value': format_idr(metrics['total_budget']), 'delta': None, 'show_arrow': False},
+        {'label': 'NET VARIANCE', 'value': format_idr(metrics['variance_idr']),
+         'delta': f"{metrics['variance_pct']:+.1f}% vs budget",
+         'delta_tone': 'pos' if metrics['variance_idr'] <= 0 else 'neg', 'show_arrow': False},
+        {'label': 'BUDGET UTILIZATION', 'value': f"{budget_pct:.1f}%",
+         'delta': 'share of budget consumed', 'delta_tone': 'neutral', 'show_arrow': False},
+        {'label': 'RECONCILED TRANSACTIONS', 'value': f"{metrics['transaction_count']:,}",
+         'delta': 'ledger entries classified', 'delta_tone': 'neutral', 'show_arrow': False},
+    ])
+
+    st.markdown("#### ⚠️ Over-Budget Categories")
+    if cat_df is None or cat_df.empty:
+        ui_components.render_empty_state("No category data available.")
+        return
+    over_bgt = cat_df[cat_df['Status'] == 'Over Budget']
+    if over_bgt.empty:
+        st.success("✅ Tidak ada kategori yang melebihi anggaran bulan ini.")
+    else:
+        st.warning(f"⚠️ {len(over_bgt)} kategori melebihi anggaran. Fokus di sini dulu.")
+        for _, row in over_bgt.head(5).iterrows():
+            st.error(
+                f"**{row['Category']}** — Actual {format_idr(row['Actual'])} vs "
+                f"Budget {format_idr(row['Budget'])} → **Over {format_idr(row['Variance_IDR'])} "
+                f"(+{row['Variance_Pct']:.1f}%)**"
+            )
+
+    st.markdown("#### 🏆 Top 5 Cost Drivers")
+    if top_items is not None and not top_items.empty:
+        top5 = top_items.head(5)[['Item_Name', 'Category', 'Total_Amount']].copy()
+        top5['Total_Amount'] = top5['Total_Amount'].apply(format_idr)
+        st.dataframe(top5, width="stretch", hide_index=True)
+    else:
+        ui_components.render_empty_state("No cost-driver data available.")
+
+
 def _render_executive_dashboard(cat_df, top_items):
     """Render Executive Dashboard tab."""
     if cat_df is None or cat_df.empty:
@@ -1106,20 +1146,8 @@ def render_monthly_tracker() -> None:
     safe_month = sanitize_html(selected_month_name)
     st.markdown(f'<div class="sub-header">Hotel • Room Division & Housekeeping • Period: <b>{safe_month}</b></div>', unsafe_allow_html=True)
 
-    budget_pct = (metrics['total_spent'] / metrics['total_budget'] * 100) if metrics['total_budget'] > 0 else 0
-    ui_components.render_kpi_row([
-        {'label': 'TOTAL SPENT', 'value': format_idr(metrics['total_spent']), 'delta': None, 'show_arrow': False},
-        {'label': 'TOTAL BUDGET', 'value': format_idr(metrics['total_budget']), 'delta': None, 'show_arrow': False},
-        {'label': 'NET VARIANCE', 'value': format_idr(metrics['variance_idr']),
-         'delta': f"{metrics['variance_pct']:+.1f}% vs budget",
-         'delta_tone': 'pos' if metrics['variance_idr'] <= 0 else 'neg', 'show_arrow': False},
-        {'label': 'RECONCILED TRANSACTIONS', 'value': f"{metrics['transaction_count']:,}",
-         'delta': 'ledger entries classified', 'delta_tone': 'neutral', 'show_arrow': False},
-        {'label': 'BUDGET UTILIZATION', 'value': f"{budget_pct:.1f}%",
-         'delta': 'share of budget consumed', 'delta_tone': 'neutral', 'show_arrow': False},
-    ])
-
-    tab_dash, tab_items, tab_drill, tab_bgt, tab_ratio, tab_mom, tab_export = st.tabs([
+    tab_sum, tab_dash, tab_items, tab_drill, tab_bgt, tab_ratio, tab_mom, tab_export = st.tabs([
+        "📌 Ringkasan Bulan Ini",
         "📊 Executive Dashboard",
         "📦 Item Totals & Quantities",
         "🔍 Transaction Drilldown",
@@ -1128,6 +1156,9 @@ def render_monthly_tracker() -> None:
         "📈 Month-over-Month Comparison",
         "📂 Separated Excel & Export"
     ])
+
+    with tab_sum:
+        _render_summary(metrics, cat_df, top_items)
 
     with tab_dash:
         _render_executive_dashboard(cat_df, top_items)
