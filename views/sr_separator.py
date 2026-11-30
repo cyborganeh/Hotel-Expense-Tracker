@@ -441,7 +441,10 @@ def render_sr_separator() -> None:
 
             with col_ch1:
                 st.markdown("#### Spending Share by Category")
-                fig_pie = ui_components.themed_donut(cat_sum, names='Category', values='Total_Amount')
+                fig_pie = ui_components.themed_bar(
+                    cat_sum, x='Total_Amount', y='Category', color='Category',
+                    orientation='h', value_tickformat=',',
+                )
                 st.plotly_chart(fig_pie, width="stretch")
 
             with col_ch2:

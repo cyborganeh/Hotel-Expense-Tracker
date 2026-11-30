@@ -344,8 +344,9 @@ def _render_executive_dashboard(cat_df, top_items):
 
     with col_left:
         st.subheader("Spend Distribution by Category")
-        fig_pie = ui_components.themed_donut(
-            cat_df, values="Actual", names="Category", height=360, showlegend=False
+        fig_pie = ui_components.themed_bar(
+            cat_df, x="Actual", y="Category", color="Category",
+            orientation="h", height=360, value_tickformat=",",
         )
         st.plotly_chart(fig_pie, width="stretch")
 
