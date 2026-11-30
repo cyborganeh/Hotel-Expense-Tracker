@@ -167,12 +167,21 @@ def _plotly_layout_style() -> Dict[str, Any]:
     }
 
 
+def _fmt_idr(v: float) -> str:
+    """Compact Indonesian Rupiah for donut-center total."""
+    if v >= 1_000_000_000:
+        return f"Rp {v / 1e9:.1f} m"
+    if v >= 1_000_000:
+        return f"Rp {v / 1e6:.1f} jt"
+    return f"Rp {v:,.0f}".replace(",", ".")
+
+
 def themed_donut(
     df: pd.DataFrame,
     *,
     names: str,
     values: str,
-    hole: float = 0.45,
+    hole: float = 0.5,
     height: int = 320,
     showlegend: bool = True,
     text_size: int = 15,
@@ -187,17 +196,31 @@ def themed_donut(
     legend_size - font size of the legend entries (px)
     """
     fig = px.pie(df, names=names, values=values, hole=hole, color=names)
+    mode = st.session_state.get("theme_mode", "dark")
     text_color = get_plotly_text_color()
+    # Largest slice at top; drop labels that would overlap; hairline gap between slices.
     fig.update_traces(
         textposition="auto",
         textinfo=textinfo,
         textfont=dict(size=text_size, color=text_color),
+        marker=dict(line=dict(color=_THEME_PLOTLY[mode]["hover_bg"], width=2)),
     )
     layout_style = _plotly_layout_style()
     layout_style["legend"] = {
         "font": {"size": legend_size, "color": text_color},
         "itemsizing": "constant",
     }
+    layout_style["annotations"] = [
+        dict(
+            text=f"<b>{_fmt_idr(df[values].sum())}</b><br>"
+            "<span style='font-size:11px;opacity:.6'>Total</span>",
+            x=0.5,
+            y=0.5,
+            showarrow=False,
+            font=dict(size=15, color=text_color),
+            align="center",
+        )
+    ]
     fig.update_layout(
         **layout_style,
         margin=margin or CHART_MARGINS,
