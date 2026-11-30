@@ -343,12 +343,12 @@ def _render_executive_dashboard(cat_df, top_items):
     col_left, col_right = st.columns([1, 1])
 
     with col_left:
-        st.subheader("Spend Distribution by Category")
+        st.subheader("Spend by Category")
         fig_pie = ui_components.themed_share_bar(cat_df, values="Actual", names="Category")
         st.plotly_chart(fig_pie, width="stretch")
 
     with col_right:
-        st.subheader("Budget vs. Actual (Top 8 Categories)")
+        st.subheader("Budget vs. Actual · Top 8")
         top_cats = cat_df.head(8).sort_values(by="Actual", ascending=True)
         fig_bar = ui_components.themed_comparison_bar(
             top_cats['Category'].tolist(),

@@ -225,7 +225,7 @@ def themed_share_bar(
     *,
     names: str,
     values: str,
-    height: int = 170,
+    height: int = 200,
 ):
     """Bold 100%-stacked horizontal share bar: the whole spend as one shape.
 
