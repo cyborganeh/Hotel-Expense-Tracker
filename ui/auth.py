@@ -58,13 +58,13 @@ _LOGIN_CSS = """
     }
     .login-name { font-family: var(--font-serif); font-size: 1.45rem; font-weight: 600; color: var(--text-main); line-height: 1; }
     .login-role {
-        font-size: 0.6rem; letter-spacing: 0.18em; text-transform: uppercase;
+        font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase;
         color: var(--accent); margin-top: 8px; font-weight: 700;
     }
 
     /* Body */
     .login-title { font-family: var(--font-serif); font-size: 1.3rem; font-weight: 600; color: var(--text-main); margin: 0 0 4px; }
-    .login-lead { color: var(--text-muted); font-size: 0.82rem; line-height: 1.6; margin: 0 0 18px; }
+    .login-lead { color: var(--text-muted); font-size: 0.85rem; line-height: 1.6; margin: 0 0 18px; }
 
     /* Native form inside the card */
     [data-testid="stForm"] { border: 0 !important; padding: 0 !important; background: transparent !important; }
@@ -76,6 +76,11 @@ _LOGIN_CSS = """
     [data-testid="stForm"] [data-testid="stTextInputRootElement"]:focus-within {
         border-color: var(--accent) !important;
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+    [data-testid="stForm"] [data-testid="stTextInput"] button {
+        min-width: 44px; min-height: 44px;
     }
     [data-testid="stForm"] input::placeholder { color: var(--text-muted) !important; }
 
@@ -131,7 +136,6 @@ def require_auth() -> bool:
     with st.form("login_form", clear_on_submit=True):
         password = st.text_input(
             "Password", type="password", placeholder="Password",
-            label_visibility="collapsed",
         )
         submitted = st.form_submit_button("Masuk", use_container_width=True, type="primary")
         if submitted:
