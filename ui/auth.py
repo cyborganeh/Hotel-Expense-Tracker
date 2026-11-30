@@ -133,6 +133,15 @@ def require_auth() -> bool:
         unsafe_allow_html=True,
     )
 
+    # Theme toggle on the login card: app.py derives all tokens from
+    # session_state["theme_mode"], and the sidebar radio is hidden here, so
+    # expose the same switch in the card. Flipping it reruns with new tokens.
+    cur_theme = st.session_state.get("theme_mode", "dark")
+    want_light = st.toggle("Mode terang", value=(cur_theme == "light"), key="login_theme_toggle")
+    if (want_light and cur_theme != "light") or (not want_light and cur_theme != "dark"):
+        st.session_state["theme_mode"] = "light" if want_light else "dark"
+        st.rerun()
+
     with st.form("login_form", clear_on_submit=True):
         password = st.text_input(
             "Password", type="password", placeholder="Password",
