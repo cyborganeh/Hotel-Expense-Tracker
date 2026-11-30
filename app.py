@@ -59,6 +59,11 @@ st.sidebar.markdown(
     unsafe_allow_html=True,
 )
 
+_intent = st.session_state.pop("_theme_intent", None)
+if _intent:
+    st.session_state["theme_mode"] = _intent
+    st.session_state["theme_mode_selector"] = "Light Mode" if _intent == "light" else "Dark Mode"
+
 theme_choice = st.sidebar.radio(
     "Theme Appearance",
     ["Dark Mode", "Light Mode"],
@@ -115,7 +120,7 @@ st.markdown("""
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 """, unsafe_allow_html=True)
 
-st.markdown(f""""
+st.markdown(f"""
 
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap');
@@ -272,6 +277,9 @@ st.markdown("""
 # ---------------------------------------------------------------------------
 if not require_auth():
     st.stop()
+
+if st.session_state.pop("just_logged_in", False):
+    st.toast("Selamat datang — selamat bekerja.")
 
 # ---------------------------------------------------------------------------
 # Data directory setup

@@ -8,9 +8,21 @@ No built-in fallback is allowed: the app fails closed (refuses login)
 when no secret is configured, so a trivially guessable default can never
 be used in production.
 """
+import datetime
 import os
 
 import streamlit as st
+
+
+def _greeting() -> str:
+    hour = datetime.datetime.now().hour
+    if hour < 11:
+        return "Selamat pagi"
+    if hour < 15:
+        return "Selamat siang"
+    if hour < 19:
+        return "Selamat sore"
+    return "Selamat malam"
 
 
 def _load_password():
@@ -97,6 +109,89 @@ _LOGIN_CSS = """
         [data-testid="stMain"] { padding-top: 4vh; }
         [data-testid="stMainBlockContainer"] { max-width: 100%; padding: 28px 22px 24px; }
     }
+
+    /* ── Overdrive/delight: spring + morph ── */
+    /* Card entrance: spring-eased rise with slight blur-in */
+    [data-testid="stMainBlockContainer"] {
+        animation: cardIn .7s cubic-bezier(.22, 1, .36, 1) both;
+    }
+    @keyframes cardIn {
+        from { opacity: 0; transform: translateY(22px) scale(.985); filter: blur(6px); }
+        to   { opacity: 1; transform: none; filter: none; }
+    }
+
+    /* Mark draws in with a spin-up, name staggers after */
+    .login-mark {
+        animation: markIn .55s cubic-bezier(.22, 1, .36, 1) .12s both;
+    }
+    @keyframes markIn {
+        from { opacity: 0; transform: scale(.6) rotate(-14deg); }
+        to   { opacity: 1; transform: none; }
+    }
+    .login-name, .login-role, .login-title, .login-lead {
+        animation: fadeUp .5s cubic-bezier(.22, 1, .36, 1) both;
+    }
+    .login-name { animation-delay: .16s; }
+    .login-role { animation-delay: .24s; }
+    .login-title { animation-delay: .32s; }
+    .login-lead { animation-delay: .40s; }
+    @keyframes fadeUp {
+        from { opacity: 0; transform: translateY(10px); }
+        to   { opacity: 1; transform: none; }
+    }
+
+    /* Greeting count-up: each word pops in sequence */
+    .greet { display: inline-block; }
+    .greet span {
+        display: inline-block; opacity: 0;
+        animation: wordPop .4s cubic-bezier(.22, 1, .36, 1) forwards;
+    }
+    @keyframes wordPop {
+        to { opacity: 1; transform: none; }
+    }
+
+    /* Focus: spring lift + glow (plays on every focus-within) */
+    [data-testid="stForm"] [data-testid="stTextInputRootElement"] {
+        transition: transform .35s cubic-bezier(.22, 1, .36, 1),
+                    box-shadow .35s cubic-bezier(.22, 1, .36, 1),
+                    border-color .25s ease;
+        transform-origin: center;
+    }
+    [data-testid="stForm"] [data-testid="stTextInputRootElement"]:focus-within {
+        transform: translateY(-1px);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent),
+                    0 10px 24px rgba(0,0,0,.25);
+    }
+
+    /* Submit button: spring press + successful lift */
+    [data-testid="stFormSubmitButton"] button[kind="primary"] {
+        transition: transform .3s cubic-bezier(.22, 1, .36, 1),
+                    box-shadow .3s cubic-bezier(.22, 1, .36, 1);
+    }
+    [data-testid="stFormSubmitButton"] button[kind="primary"]:active {
+        transform: scale(.97);
+    }
+
+    /* Error shake (only when the error alert is present) */
+    .stApp:has([data-testid="stAlert"]) [data-testid="stMainBlockContainer"] {
+        animation: shake .45s cubic-bezier(.36,.07,.19,.97);
+    }
+    @keyframes shake {
+        10%, 90% { transform: translateX(-1px); }
+        20%, 80% { transform: translateX(2px); }
+        30%, 50%, 70% { transform: translateX(-4px); }
+        40%, 60% { transform: translateX(4px); }
+    }
+
+    /* Honor reduced-motion */
+    @media (prefers-reduced-motion: reduce) {
+        [data-testid="stMainBlockContainer"],
+        .login-mark, .login-name, .login-role, .login-title, .login-lead,
+        .greet span {
+            animation: none !important;
+            opacity: 1 !important;
+        }
+    }
 </style>
 """
 
@@ -120,6 +215,12 @@ def require_auth() -> bool:
 
     st.markdown(_LOGIN_CSS, unsafe_allow_html=True)
 
+    greeting = _greeting()
+    greet_spans = " ".join(
+        f'<span style="animation-delay:{0.10 + i * 0.07:.2f}s">{w}</span>'
+        for i, w in enumerate(greeting.split())
+    )
+
     st.markdown(
         """
         <div class="login-head">
@@ -128,8 +229,8 @@ def require_auth() -> bool:
             <div class="login-role">Room Division &amp; Housekeeping</div>
         </div>
         <div class="login-title">Masuk</div>
-        <p class="login-lead">Monthly Expense Tracker &amp; SR Separator.</p>
-        """,
+        <p class="login-lead"><span class="greet">%s</span> &mdash; Monthly Expense Tracker &amp; SR Separator.</p>
+        """ % greet_spans,
         unsafe_allow_html=True,
     )
 
@@ -139,7 +240,9 @@ def require_auth() -> bool:
     cur_theme = st.session_state.get("theme_mode", "dark")
     want_light = st.toggle("Mode terang", value=(cur_theme == "light"), key="login_theme_toggle")
     if (want_light and cur_theme != "light") or (not want_light and cur_theme != "dark"):
-        st.session_state["theme_mode"] = "light" if want_light else "dark"
+        _mode = "light" if want_light else "dark"
+        st.session_state["theme_mode"] = _mode
+        st.session_state["_theme_intent"] = _mode
         st.rerun()
 
     with st.form("login_form", clear_on_submit=True):
@@ -150,9 +253,10 @@ def require_auth() -> bool:
         if submitted:
             if password and password == password_secret:
                 st.session_state.authenticated = True
+                st.session_state.just_logged_in = True
                 st.rerun()
             else:
-                st.error("Password salah. Coba lagi.", icon="🚫")
+                st.error("Password salah. Coba lagi.")
 
     st.markdown(
         """
