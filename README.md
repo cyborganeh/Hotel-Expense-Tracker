@@ -146,7 +146,7 @@ The application automatically discovers month folders within default directories
 | `HOTEL_DATA_DIR` | Custom root directory containing monthly folders | `~/Documents/Business Review` |
 | `HOTEL_SR_DIR` | Custom root directory containing SR PDF files | `HOTEL_DATA_DIR/SR REPORT` |
 | `HOTEL_ROOM_COST_DIR` | Separate directory for persisted daily room-cost inputs | `~/.hotel-expense-tracker/room_cost` |
-| `HOTEL_APP_PASSWORD` | App login password override | Fallback: `123456` |
+| `HOTEL_APP_PASSWORD` | App login password (required — no fallback) | *none (fail closed)* |
 
 ### Expected Folder Structure:
 
@@ -173,7 +173,7 @@ Business Review/
 - **Password Gate:** Authenticates access via `ui/auth.py`. Credentials are resolved in the following priority:
   1. `.streamlit/secrets.toml` under `[auth] password = "..."`
   2. Environment variable `HOTEL_APP_PASSWORD`
-  3. Default development password: `123456`
+  If neither is set, the app refuses login (fails closed) — there is no built-in default password.
 - **Path Sanitization:** File loaders reject traversal patterns, dangerous root directories, and unauthorized system access.
 - **Upload Hardening:** Enforces strict MIME, size limits, and sanitization on uploaded files.
 

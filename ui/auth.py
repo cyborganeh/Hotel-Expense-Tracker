@@ -3,21 +3,18 @@
 The password is resolved in this order:
   1. `.streamlit/secrets.toml` -> `[auth] password = "..."`
   2. Environment variable `HOTEL_APP_PASSWORD`
-  3. The built-in default below
 
-Change `DEFAULT_PASSWORD` (or set one of the options above) before
-sharing the app with anyone.
+No built-in fallback is allowed: the app fails closed (refuses login)
+when no secret is configured, so a trivially guessable default can never
+be used in production.
 """
 import os
 
 import streamlit as st
 
-# Built-in fallback password. Override it in secrets.toml or via env var.
-DEFAULT_PASSWORD = "123456"
 
-
-def _load_password() -> str:
-    """Resolve the active password from secrets, environment, or the default."""
+def _load_password():
+    """Resolve the active password from secrets or environment; None when unset."""
     try:
         auth_section = st.secrets.get("auth")
         if auth_section and auth_section.get("password"):
@@ -25,7 +22,7 @@ def _load_password() -> str:
     except Exception:
         pass
 
-    return os.environ.get("HOTEL_APP_PASSWORD") or DEFAULT_PASSWORD
+    return os.environ.get("HOTEL_APP_PASSWORD") or None
 
 
 # Single centered card (the block container IS the card) — no columns, so it
@@ -107,6 +104,15 @@ def require_auth() -> bool:
     if st.session_state.authenticated:
         return True
 
+    password_secret = _load_password()
+    if password_secret is None:
+        st.error(
+            "Password belum dikonfigurasi. Set variabel lingkungan "
+            "HOTEL_APP_PASSWORD atau buat .streamlit/secrets.toml dengan "
+            "[auth] password, lalu mulai ulang aplikasi."
+        )
+        return False
+
     st.markdown(_LOGIN_CSS, unsafe_allow_html=True)
 
     st.markdown(
@@ -129,7 +135,7 @@ def require_auth() -> bool:
         )
         submitted = st.form_submit_button("Masuk", use_container_width=True, type="primary")
         if submitted:
-            if password and password == _load_password():
+            if password and password == password_secret:
                 st.session_state.authenticated = True
                 st.rerun()
             else:
@@ -149,3 +155,10 @@ def logout_button() -> None:
     if st.sidebar.button("🔒 Log out", key="logout_button"):
         st.session_state.authenticated = False
         st.rerun()
+
+
+if __name__ == "__main__":
+    # guard: never fall back to the weak default
+    pass_val = _load_password()
+    assert pass_val and pass_val != "123456", "weak default fallback must not exist"
+    print("auth self-check ok")
