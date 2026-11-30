@@ -41,7 +41,9 @@ st.set_page_config(
 # Theme state
 # ---------------------------------------------------------------------------
 if "theme_mode" not in st.session_state:
-    st.session_state["theme_mode"] = "dark"
+    # Persist across reloads: session state dies on refresh, the query param doesn't.
+    _qp_theme = st.query_params.get("theme", "dark")
+    st.session_state["theme_mode"] = _qp_theme if _qp_theme in ("dark", "light") else "dark"
 
 # ---------------------------------------------------------------------------
 # Sidebar branding & theme mode choice
@@ -72,6 +74,8 @@ theme_choice = st.sidebar.radio(
     key="theme_mode_selector"
 )
 st.session_state["theme_mode"] = "dark" if theme_choice == "Dark Mode" else "light"
+if st.query_params.get("theme") != st.session_state["theme_mode"]:
+    st.query_params["theme"] = st.session_state["theme_mode"]
 is_dark = st.session_state["theme_mode"] == "dark"
 
 # Theme CSS variables. Tokens live here only; components consume var() so both
@@ -171,6 +175,18 @@ st.markdown("""
     /* Page canvas: warm ivory (light) / deep charcoal (dark) from tokens */
     .stApp { background: var(--bg-main) !important; }
     .stApp, .stApp * { font-variant-numeric: tabular-nums; }
+
+    /* Streamlit ships outline:none on focus — restore a visible keyboard ring */
+    .stApp :focus-visible {
+        outline: 2px solid var(--accent) !important;
+        outline-offset: 2px !important;
+    }
+    .stApp button:focus-visible,
+    .stApp [role="radio"]:focus-visible,
+    .stApp [data-testid="stFormSubmitButton"] button:focus-visible {
+        outline: 3px solid var(--accent) !important;
+        outline-offset: 2px !important;
+    }
 
     /* Display typography */
     .main-header, h1, h2, .sidebar-brand .brand-name {
