@@ -12,6 +12,7 @@ import datetime
 import os
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 
 def _greeting() -> str:
@@ -75,8 +76,11 @@ _LOGIN_CSS = """
     }
 
     /* Body */
-    .login-title { font-family: var(--font-serif); font-size: 1.3rem; font-weight: 600; color: var(--text-main); margin: 0 0 4px; }
+    /* !important needed: Streamlit's own `[data-testid=…] h1` sets 2.75rem */
+    .login-title { font-family: var(--font-serif); font-size: 1.3rem !important; font-weight: 600; color: var(--text-main); margin: 0 0 4px !important; }
     .login-lead { color: var(--text-muted); font-size: 0.85rem; line-height: 1.6; margin: 0 0 14px; }
+    /* the lang-setting frame must not consume layout height (or flex gap) */
+    [data-testid="stElementContainer"]:has([data-testid="stIFrame"]) { display: none !important; }
 
     /* Native form inside the card */
     [data-testid="stForm"] { border: 0 !important; padding: 0 !important; background: transparent !important; }
@@ -250,6 +254,13 @@ def require_auth() -> bool:
             unsafe_allow_html=True,
         )
 
+    # Streamlit has no API for <html lang>; set it from a zero-height frame so
+    # screen readers use an Indonesian voice for the gate's native widgets.
+    components.html(
+        "<script>try{parent.document.documentElement.lang='id'}catch(e){}</script>",
+        height=0,
+    )
+
     greeting = _greeting()
     greet_spans = " ".join(
         f'<span style="animation-delay:{0.10 + i * 0.07:.2f}s">{w}</span>'
@@ -258,13 +269,15 @@ def require_auth() -> bool:
 
     st.markdown(
         """
+        <div role="main" lang="id" aria-label="Masuk">
         <div class="login-head">
-            <div class="login-mark">H</div>
+            <div class="login-mark" aria-hidden="true">H</div>
             <div class="login-name">Hotel</div>
             <div class="login-role">Room Division &amp; Housekeeping</div>
         </div>
-        <div class="login-title">Masuk</div>
+        <h1 class="login-title">Masuk</h1>
         <p class="login-lead"><span class="greet">%s</span> &mdash; Monthly Expense Tracker &amp; SR Separator.</p>
+        </div>
         """ % greet_spans,
         unsafe_allow_html=True,
     )
