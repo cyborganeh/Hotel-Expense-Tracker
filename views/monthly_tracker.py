@@ -49,25 +49,26 @@ def _get_month_folders():
 
 def _sidebar_data_dir(base_dir: str, has_local: bool, folders: dict) -> tuple:
     """Render data folder input and update discovered folders."""
-    st.sidebar.markdown("### 📁 Data Folder")
-    user_data_dir = st.sidebar.text_input(
-        "Folder with month data",
-        value=base_dir,
-        help="Set the parent folder containing month folders such as 8.AGUSTUS/ and 7.JULY/."
-    )
-    if user_data_dir:
-        data_dir_error = validate_data_dir(user_data_dir)
-        if data_dir_error:
-            st.sidebar.error(data_dir_error)
-        else:
-            st.session_state.selected_data_dir = user_data_dir
-            base_dir = user_data_dir
-            folders = discover_month_folders(base_dir)
-            has_local = os.path.exists(base_dir)
+    with st.sidebar.expander("📁 Data Folder", expanded=False):
+        st.sidebar.markdown("### 📁 Data Folder")
+        user_data_dir = st.sidebar.text_input(
+            "Folder with month data",
+            value=base_dir,
+            help="Set the parent folder containing month folders such as 8.AGUSTUS/ and 7.JULY/."
+        )
+        if user_data_dir:
+            data_dir_error = validate_data_dir(user_data_dir)
+            if data_dir_error:
+                st.sidebar.error(data_dir_error)
+            else:
+                st.session_state.selected_data_dir = user_data_dir
+                base_dir = user_data_dir
+                folders = discover_month_folders(base_dir)
+                has_local = os.path.exists(base_dir)
 
-    if not has_local:
-        st.sidebar.warning(f"No local data folder found at: {base_dir}")
-        st.sidebar.caption("Set a valid folder with 8.AGUSTUS/ and 7.JULY/.")
+        if not has_local:
+            st.sidebar.warning(f"No local data folder found at: {base_dir}")
+            st.sidebar.caption("Set a valid folder with 8.AGUSTUS/ and 7.JULY/.")
     return base_dir, has_local, folders
 
 
@@ -1130,17 +1131,17 @@ def render_monthly_tracker() -> None:
     item_df = reconciled_data.get('item_summary', pd.DataFrame())
 
     excel_bytes = exporter.create_separated_excel(reconciled_data, selected_month_name)
-    st.sidebar.divider()
-    st.sidebar.markdown("### 📥 Quick Export")
-    safe_month = safe_filename(selected_month_name, default="Month")
-    st.sidebar.download_button(
-        label="Download Separated Excel (.xlsx)",
-        data=excel_bytes,
-        file_name=f"Separated_Expenses_{safe_month.replace(' ', '_')}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        width="stretch",
-        type="primary"
-    )
+    with st.sidebar.expander("📥 Quick Export", expanded=False):
+        st.sidebar.markdown("### 📥 Quick Export")
+        safe_month = safe_filename(selected_month_name, default="Month")
+        st.sidebar.download_button(
+            label="Download Separated Excel (.xlsx)",
+            data=excel_bytes,
+            file_name=f"Separated_Expenses_{safe_month.replace(' ', '_')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            width="stretch",
+            type="primary"
+        )
 
     st.markdown('<div class="main-header">Hotel Expense Separator & Spending Tracker</div>', unsafe_allow_html=True)
     safe_month = sanitize_html(selected_month_name)
