@@ -12,7 +12,7 @@ import datetime
 import os
 
 import streamlit as st
-import streamlit.components.v1 as components
+import streamlit.components.v1 as components  # deprecated shim, see gate comment
 
 
 def _greeting() -> str:
@@ -256,6 +256,9 @@ def require_auth() -> bool:
 
     # Streamlit has no API for <html lang>; set it from a zero-height frame so
     # screen readers use an Indonesian voice for the gate's native widgets.
+    # ponytail: components.v1.html is deprecated (st.iframe can't run inline JS —
+    # its data: frame loses parent access), but it is the only way to set <html lang>.
+    # Upgrade path: app/static/lang.html + server.enableStaticServing if st.iframe goes.
     components.html(
         "<script>try{parent.document.documentElement.lang='id'}catch(e){}</script>",
         height=0,
