@@ -17,6 +17,12 @@ from data.months import get_default_data_dir
 import room_cost
 
 
+@st.cache_data(show_spinner=False)
+def _parse_local_sr_pdfs(pdf_paths: tuple) -> pd.DataFrame:
+    """Parse SR PDFs from disk; cached by file paths."""
+    return sr_parser.parse_multiple_sr_pdfs(list(pdf_paths))
+
+
 def _format_room_cost_value(value) -> str:
     return "Belum lengkap" if pd.isna(value) else format_idr(value)
 
@@ -201,7 +207,7 @@ def render_sr_separator() -> None:
             st.sidebar.caption(f"📄 {os.path.basename(lp)}")
         if local_pdfs:
             with st.spinner("Parsing local SR PDF files..."):
-                sr_df = sr_parser.parse_multiple_sr_pdfs(local_pdfs)
+                sr_df = _parse_local_sr_pdfs(tuple(local_pdfs))
             sr_report_title = parser.infer_month_label(os.path.basename(BASE_SR_DIR))
 
     elif sr_source == "Upload SR PDFs":
