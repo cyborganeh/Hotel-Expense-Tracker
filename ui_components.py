@@ -220,6 +220,56 @@ def themed_bar(
     return fig
 
 
+def themed_share_bar(
+    df: pd.DataFrame,
+    *,
+    names: str,
+    values: str,
+    height: int = 170,
+):
+    """Bold 100%-stacked horizontal share bar: the whole spend as one shape.
+
+    Each category is one segment of a single thick bar, labeled with its share.
+    Reads as a composition, not a comparison — for "what is our spend made of".
+    """
+    total = float(df[values].sum())
+    share = pd.DataFrame({
+        "cat": df[names].astype(str),
+        "pct": (df[values] / total * 100).tolist(),
+    }).sort_values("pct", ascending=False).reset_index(drop=True)
+
+    fig = px.bar(
+        share,
+        x="pct",
+        y=["Spend"] * len(share),
+        color="cat",
+        orientation="h",
+        custom_data=["cat"],
+    )
+    text_color = get_plotly_text_color()
+    for tr, p in zip(fig.data, share["pct"]):
+        tr.text = [f"{p:.0f}%" if p >= 6 else ""]
+        tr.textposition = "inside"
+        tr.hovertemplate = "%{customdata[0]}<br>%{x:.1f}%<extra></extra>"
+        tr.textfont = dict(color=text_color, size=12)
+
+    style = _plotly_layout_style()
+    style["legend"] = dict(
+        orientation="h", yanchor="top", y=-0.32, xanchor="center", x=0.5,
+        font=dict(size=11, color=text_color),
+    )
+    style["xaxis"] = {"visible": False}
+    style["yaxis"] = {"visible": False}
+    style["barcornerradius"] = 6
+    fig.update_layout(
+        **style,
+        height=height,
+        showlegend=True,
+        margin=dict(l=4, r=4, t=8, b=34),
+    )
+    return fig
+
+
 def themed_comparison_bar(
     categories: Sequence[Any],
     series: Sequence[Dict[str, Any]],
