@@ -80,7 +80,10 @@ def _load_selected_months(folders: dict) -> tuple:
         default=list(folders.keys())
     )
     if not selected_months:
-        st.sidebar.warning("Please select at least one month folder.")
+        st.sidebar.warning(
+            "No month folder selected. Pick at least one, or switch "
+            "Data Source to Upload Custom Excel Files."
+        )
         return None, ""
 
     month_data_dict = {}
@@ -130,13 +133,30 @@ def _load_uploaded_files() -> tuple:
             st.rerun()
         st.sidebar.divider()
 
-    st.sidebar.markdown("**Add Month Files:**")
+    st.sidebar.markdown("### ➕ Add Month Files")
+    st.sidebar.caption("Start with the DTB. The other two files are optional and only refine the reconciliation.")
+
+    dtb_file = st.sidebar.file_uploader(
+        "1. Detail Trial Balance (DTB) — required",
+        type=["xlsx"],
+        key=f"dtb_{st.session_state.upload_counter}",
+        help="Required. Lists every expense line for the month; the base for reconciliation.",
+    )
+    is_file = st.sidebar.file_uploader(
+        "2. Income Statement Dept (MTD) — optional",
+        type=["xlsx"],
+        key=f"is_{st.session_state.upload_counter}",
+        help="Optional. MTD = month-to-date totals per department; cross-checks the DTB.",
+    )
+    cons_file = st.sidebar.file_uploader(
+        "3. Consumption Report — optional",
+        type=["xlsx"],
+        key=f"cons_{st.session_state.upload_counter}",
+        help="Optional. Adds usage quantities for guest and cleaning supplies.",
+    )
+
     default_month_label = f"Month {len(st.session_state.uploaded_months) + 1}"
     selected_month_label = st.sidebar.text_input("Month Label (e.g. July 2026, Agustus 2026)", default_month_label)
-
-    dtb_file = st.sidebar.file_uploader("1. Detail Trial Balance (DTB)", type=["xlsx"], key=f"dtb_{st.session_state.upload_counter}")
-    is_file = st.sidebar.file_uploader("2. Income Statement Dept (MTD)", type=["xlsx"], key=f"is_{st.session_state.upload_counter}")
-    cons_file = st.sidebar.file_uploader("3. Consumption Report", type=["xlsx"], key=f"cons_{st.session_state.upload_counter}")
 
     if st.sidebar.button("➕ Add This Month to Dashboard", type="primary", width="stretch"):
         validation_messages = []
@@ -147,7 +167,10 @@ def _load_uploaded_files() -> tuple:
                 except SecurityError as exc:
                     validation_messages.append(str(exc))
         if not dtb_file:
-            validation_messages.append("Detail Trial Balance (DTB) file is required.")
+            validation_messages.append(
+                "Detail Trial Balance (DTB) is required — upload it first; "
+                "the Income Statement and Consumption Report are optional."
+            )
         if selected_month_label in st.session_state.uploaded_months:
             validation_messages.append(f"Month label '{selected_month_label}' already exists — rename it to add another month.")
 
@@ -1100,7 +1123,8 @@ def render_monthly_tracker() -> None:
     data_source = st.sidebar.radio(
         "Select Data Source",
         ["Select Month Folder", "Upload Custom Excel Files", "Upload Multiple Months"],
-        index=0 if has_local else 1
+        index=0 if has_local else 1,
+        help="Start with Select Month Folder if your Excel files already sit in month folders; otherwise upload them.",
     )
 
     reconciled_data = None
@@ -1119,7 +1143,17 @@ def render_monthly_tracker() -> None:
     if not reconciled_data:
         st.markdown('<div class="main-header">Hotel Expense Separator & Spending Tracker</div>', unsafe_allow_html=True)
         st.markdown('<div class="sub-header">Hotel • Room Division & Housekeeping</div>', unsafe_allow_html=True)
-        ui_components.render_empty_state("Please select or upload Excel files from the sidebar to begin.")
+        if data_source == "Select Month Folder" and not folders:
+            ui_components.render_empty_state(
+                f"No month folders found in {base_dir}.",
+                "Add folders named like 8.AGUSTUS/ or 7.JULY/ to that path, or switch "
+                "Select Data Source in the sidebar to Upload Custom Excel Files.",
+            )
+        else:
+            ui_components.render_empty_state(
+                "No data loaded yet.",
+                "Pick a month folder in the sidebar, or switch Select Data Source to upload Excel files.",
+            )
         return
 
     metrics = reconciled_data['metrics']

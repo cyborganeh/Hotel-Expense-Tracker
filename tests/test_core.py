@@ -619,10 +619,12 @@ class TestDailyRoomCost:
         sheet.cell(7, 2, "TANGGAL")
         sheet.cell(7, 3, pd.Timestamp("2026-11-01").to_pydatetime())
         sheet.cell(7, 4, pd.Timestamp("2026-11-02").to_pydatetime())
+        sheet.cell(7, 32, pd.Timestamp("2026-11-30").to_pydatetime())
         sheet.cell(8, 2, "NOMOR BILL")
         sheet.cell(9, 2, "SHEET TWIN")
         sheet.cell(9, 3, 2)
         sheet.cell(9, 4, 3)
+        sheet.cell(9, 32, 4)
         sheet.cell(9, 34, 100)
         sheet.cell(10, 1, "TOTAL")
         sheet.cell(12, 2, "TANGGAL")
@@ -636,8 +638,67 @@ class TestDailyRoomCost:
 
         imported = room_cost.parse_bonvivo_linen_workbook(workbook_buffer, "2026-11")
 
-        assert imported["Date"].tolist() == ["2026-11-01", "2026-11-02"]
-        assert imported["Linen_Laundry"].tolist() == [250, 300]
+        assert imported["Date"].tolist() == ["2026-11-01", "2026-11-02", "2026-11-30"]
+        assert imported["Linen_Laundry"].tolist() == [200, 300, 400]
+
+    def test_bonvivo_parser_totals_306_units_for_november_30(self):
+        workbook_buffer = BytesIO()
+        workbook = openpyxl.Workbook()
+        sheet = workbook.active
+        sheet.title = "LINEN HK"
+        sheet.cell(7, 2, "TANGGAL")
+        sheet.cell(7, 32, pd.Timestamp("2026-11-30").to_pydatetime())
+        items = [
+            ("SHEET TWIN", 31, 2750),
+            ("SHEET QUEEN", 24, 2750),
+            ("DUVET TWIN", 26, 5400),
+            ("DUVET QUEEN", 23, 5400),
+            ("BATH TOWEL", 134, 2450),
+            ("BATH TOWEL COKELAT", 3, 2450),
+            ("BATH MAT", 60, 2200),
+            ("SHOWER CURTAIN", 3, 5000),
+            ("COTTON MOP", 2, 5000),
+        ]
+        for row, (item, quantity, price) in enumerate(items, 9):
+            sheet.cell(row, 2, item)
+            sheet.cell(row, 32, quantity)
+            sheet.cell(row, 34, price)
+        workbook.save(workbook_buffer)
+        workbook_buffer.seek(0)
+
+        imported = room_cost.parse_bonvivo_linen_workbook(workbook_buffer, "2026-11")
+
+        november_30 = imported.loc[imported["Date"] == "2026-11-30", "Linen_Laundry"]
+        assert november_30.iloc[0] == 908500
+
+    def test_guest_laundry_parse_error_does_not_discard_bonvivo_linen(self, monkeypatch):
+        from views import sr_separator
+
+        bonvivo_rows = pd.DataFrame([{
+            "Date": "2026-11-30", "Occupancy": pd.NA, "Room_Nights": pd.NA,
+            "Water": pd.NA, "Electricity": pd.NA, "Linen_Laundry": 908500,
+        }])
+        monkeypatch.setattr(sr_separator, "validate_upload_size", lambda uploaded: None)
+        monkeypatch.setattr(
+            sr_separator.room_cost, "parse_bonvivo_linen_workbook",
+            lambda uploaded, month: bonvivo_rows,
+        )
+        monkeypatch.setattr(
+            sr_separator.room_cost, "parse_dropngo_linen_workbook",
+            lambda uploaded, month: pd.DataFrame(columns=room_cost.DAILY_COLUMNS),
+        )
+        monkeypatch.setattr(
+            sr_separator.room_cost, "parse_dropngo_guest_laundry_workbook",
+            lambda uploaded, month: (_ for _ in ()).throw(ValueError("unsupported headers")),
+        )
+
+        parsed_bonvivo, _, guest_rows, errors = sr_separator._parse_laundry_report_sections(
+            object(), object(), "2026-11",
+        )
+
+        assert parsed_bonvivo.equals(bonvivo_rows)
+        assert guest_rows.empty
+        assert errors == ["Drop N Go Guest Laundry: unsupported headers"]
 
     def test_dropngo_parser_aggregates_daily_cost_and_distinct_rooms(self):
         workbook_buffer = BytesIO()

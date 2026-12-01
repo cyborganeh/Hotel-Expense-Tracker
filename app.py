@@ -118,22 +118,14 @@ else:
         --card-shadow-hover: 0 2px 6px rgba(27,31,36,0.08), 0 16px 40px rgba(27,31,36,0.10);
     """
 
-# Warm up font origins so the @import below blocks render less.
-st.markdown("""
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-""", unsafe_allow_html=True)
-
 st.markdown(f"""
 
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap');
-
     :root {{
 {theme_tokens}
-        --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-        --font-serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
-        --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+        --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --font-serif: Georgia, 'Times New Roman', serif;
+        --font-mono: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
         --radius-card: 14px;
 
         /* Streamlit's own theme vars -> our tokens, so native widgets/text

@@ -44,11 +44,20 @@ _LOGIN_CSS = """
 <style>
     [data-testid="stSidebar"], [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
 
-    /* Canvas with a soft brass glow */
+    /* Canvas: a night seascape (moon over water, cliff villa) behind a light
+       scrim. The artwork is a local SVG, so it scales without a raster asset
+       and stays offline. The card is opaque, so legibility never depends on it. */
     .stApp {
-        background:
-            radial-gradient(90% 60% at 50% -12%, color-mix(in srgb, var(--accent) 22%, transparent) 0%, transparent 62%),
-            var(--bg-main) !important;
+        background-color: var(--bg-main) !important;
+        background-image:
+            radial-gradient(120% 90% at 50% 50%,
+                transparent 40%,
+                rgba(8, 12, 18, 0.55) 100%),
+            url("/app/static/hotel_bg.svg") !important;
+        background-size: 100% 100%, cover !important;
+        background-position: center, center !important;
+        background-repeat: no-repeat, no-repeat !important;
+        background-attachment: fixed, fixed !important;
     }
     [data-testid="stMain"] { padding-top: 3.5vh; }
     [data-testid="stMainBlockContainer"] {
@@ -71,8 +80,8 @@ _LOGIN_CSS = """
     }
     .login-name { font-family: var(--font-serif); font-size: 1.45rem; font-weight: 600; color: var(--text-main); line-height: 1; }
     .login-role {
-        font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase;
-        color: var(--accent); margin-top: 8px; font-weight: 700;
+        font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase;
+        color: var(--accent-fill); margin-top: 8px; font-weight: 700;
     }
 
     /* Body */
@@ -107,22 +116,31 @@ _LOGIN_CSS = """
         border-top: 1px solid var(--border-subtle);
         font-size: 0.76rem; color: var(--text-muted);
     }
-    .login-foot b { color: var(--accent); }
+    .login-foot b { color: var(--accent-fill); }
 
     /* Recovery / help line under the form */
     .login-help {
         text-align: center; margin-top: 14px;
         font-size: 0.8rem; color: var(--text-muted);
     }
-    .login-help b { color: var(--accent); font-weight: 600; }
+    .login-help b { color: var(--accent-fill); font-weight: 600; }
 
-    /* Login-scoped submit: constant bright brass + dark ink beats 4.5:1 in both modes */
-    [data-testid="stFormSubmitButton"] button[kind="primary"] {
+    /* Login submit uses Streamlit's primaryFormSubmit test id. */
+    [data-testid="stBaseButton-primaryFormSubmit"] {
         background: linear-gradient(180deg, #D9B673, #BE9957) !important;
         color: #17130C !important;
+        box-shadow: none !important;
     }
-    [data-testid="stFormSubmitButton"] button[kind="primary"] * {
+    [data-testid="stBaseButton-primaryFormSubmit"] * {
         color: #17130C !important;
+    }
+    [data-testid="stBaseButton-primaryFormSubmit"] p,
+    [data-testid="stBaseButton-primaryFormSubmit"] p * {
+        color: #17130C !important;
+    }
+    [data-testid="stBaseButton-primaryFormSubmit"]:focus-visible {
+        outline: 3px solid var(--text-main) !important;
+        outline-offset: 3px;
     }
 
     /* Error alert: strong danger treatment, recovers by sight */
@@ -197,19 +215,9 @@ _LOGIN_CSS = """
         transform: scale(.97);
     }
 
-    /* Error shake (only when the error alert is present) */
-    .stApp:has([data-testid="stAlert"]) [data-testid="stMainBlockContainer"] {
-        animation: shake .45s cubic-bezier(.36,.07,.19,.97);
-    }
-    @keyframes shake {
-        10%, 90% { transform: translateX(-1px); }
-        20%, 80% { transform: translateX(2px); }
-        30%, 50%, 70% { transform: translateX(-4px); }
-        40%, 60% { transform: translateX(4px); }
-    }
-
     /* Honor reduced-motion */
     @media (prefers-reduced-motion: reduce) {
+        .stApp { animation: none !important; }
         [data-testid="stMainBlockContainer"],
         .login-mark, .login-name, .login-role, .login-title, .login-lead,
         .greet span {
@@ -276,10 +284,10 @@ def require_auth() -> bool:
         <div class="login-head">
             <div class="login-mark" aria-hidden="true">H</div>
             <div class="login-name">Hotel</div>
-            <div class="login-role">Room Division &amp; Housekeeping</div>
+            <div class="login-role">Divisi Kamar &amp; Tata Graha</div>
         </div>
         <h1 class="login-title">Masuk</h1>
-        <p class="login-lead"><span class="greet">%s</span> &mdash; Monthly Expense Tracker &amp; SR Separator.</p>
+        <p class="login-lead"><span class="greet">%s</span> &mdash; Kelola rekonsiliasi biaya bulanan, permintaan barang gudang (SR), dan biaya kamar harian.</p>
         </div>
         """ % greet_spans,
         unsafe_allow_html=True,
@@ -296,22 +304,24 @@ def require_auth() -> bool:
         st.session_state["_theme_intent"] = _mode
         st.rerun()
 
-    with st.form("login_form", clear_on_submit=True):
+    with st.form("login_form"):
         password = st.text_input(
-            "Password", type="password", placeholder="Masukkan kata sandi",
+            "Kata sandi", type="password", placeholder="Masukkan kata sandi",
+            key="login_password",
         )
         submitted = st.form_submit_button("Masuk", use_container_width=True, type="primary")
         if submitted:
             if password and password == password_secret:
                 st.session_state.authenticated = True
                 st.session_state.just_logged_in = True
+                st.session_state.pop("login_password", None)
                 st.rerun()
             else:
-                st.error("Password salah. Coba lagi — cek Caps Lock.")
+                st.error("Kata sandi tidak sesuai. Periksa kembali ejaan dan Caps Lock, lalu coba lagi.")
 
     st.markdown(
         """
-        <div class="login-help">Lupa sandi? Hubungi <b>admin Housekeeping</b>.</div>
+        <div class="login-help">Lupa kata sandi? Minta bantuan <b>administrator aplikasi</b>.</div>
         <div class="login-foot"><span>v2.1 &middot; <b>2026</b></span></div>
         """,
         unsafe_allow_html=True,

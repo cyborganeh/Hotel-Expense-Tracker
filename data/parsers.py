@@ -419,12 +419,16 @@ def parse_daily_linen_cost_workbook(source, month: str) -> pd.DataFrame:
 def _report_day(value, month: str) -> str | None:
     year, month_number = (int(part) for part in month.split("-"))
     if isinstance(value, (datetime, pd.Timestamp)):
+        if value.strftime("%Y-%m") != month:
+            return None
         day = value.day
     else:
         numeric_day = pd.to_numeric(value, errors="coerce")
         if pd.isna(numeric_day) or float(numeric_day) % 1:
             parsed = pd.to_datetime(value, errors="coerce", format="mixed")
             if pd.isna(parsed):
+                return None
+            if parsed.strftime("%Y-%m") != month:
                 return None
             day = parsed.day
         else:

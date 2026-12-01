@@ -29,6 +29,7 @@ def _format_room_cost_value(value) -> str:
 
 def _render_room_cost_uploader(
     *,
+    box,
     section: str,
     prefix: str,
     uploader_label: str,
@@ -50,13 +51,16 @@ def _render_room_cost_uploader(
     confirm replacement → save via merge_daily_room_costs → caption. Only the
     parser, labels, and message formatters differ.
     """
-    st.sidebar.markdown(f"### {section}")
+    box.markdown(f"### {section}")
+    notice_key = f"{prefix}_save_notice_{selected_month}"
+    if notice_key in st.session_state:
+        box.success(st.session_state.pop(notice_key))
     upload_key = f"{prefix}_upload_{selected_month}"
-    uploaded = st.sidebar.file_uploader(
+    uploaded = box.file_uploader(
         uploader_label, type=["xlsx"], key=upload_key, help=help_text,
     )
     if uploaded is None:
-        st.sidebar.caption(empty_caption)
+        box.caption(empty_caption)
         return
 
     try:
@@ -68,15 +72,15 @@ def _render_room_cost_uploader(
 
     duplicate_dates = sorted(set(saved_daily_costs["Date"]) & set(rows["Date"]))
     if duplicate_dates:
-        st.sidebar.warning(duplicate_warning + ": " + ", ".join(duplicate_dates))
-        replace_confirmed = st.sidebar.checkbox(
+        box.warning(duplicate_warning + ": " + ", ".join(duplicate_dates))
+        replace_confirmed = box.checkbox(
             replace_checkbox_label,
             key=f"{prefix}_replace_confirm_{selected_month}",
         )
     else:
         replace_confirmed = True
 
-    if st.sidebar.button(
+    if box.button(
         save_button_label,
         key=f"{prefix}_save_{selected_month}",
         disabled=bool(duplicate_dates) and not replace_confirmed,
@@ -88,94 +92,146 @@ def _render_room_cost_uploader(
                 replace_dates=replace_confirmed, month=selected_month,
             )
             room_cost.save_daily_room_costs(selected_month, merged)
-            st.sidebar.success(success_msg_fn(rows))
+            st.session_state[notice_key] = success_msg_fn(rows)
             st.rerun()
         except Exception as exc:
             show_validation_banner([f"{error_prefix}: {exc}"], level="error")
-    st.sidebar.caption(caption_fn(rows))
+    box.caption(caption_fn(rows))
 
 
-def _render_laundry_reports_uploader(selected_month: str, saved_daily_costs: pd.DataFrame) -> None:
+def _render_laundry_reports_uploader(box, selected_month: str, saved_daily_costs: pd.DataFrame) -> None:
     """Import Bonvivo and Drop N Go reports as one monthly laundry update."""
-    st.sidebar.markdown("### Laundry Reports")
-    bonvivo_upload = st.sidebar.file_uploader(
+    box.markdown("### Laundry Reports")
+    notice_key = f"laundry_reports_save_notice_{selected_month}"
+    if notice_key in st.session_state:
+        box.success(st.session_state.pop(notice_key))
+    bonvivo_upload = box.file_uploader(
         "Upload Bonvivo report (.xlsx)",
         type=["xlsx"],
         key=f"bonvivo_laundry_upload_{selected_month}",
         help="Reads Linen HK charges including regular, Spotting/OOO, and prewash.",
     )
-    dropngo_upload = st.sidebar.file_uploader(
+    dropngo_upload = box.file_uploader(
         "Upload Drop N Go report (.xlsx)",
         type=["xlsx"],
         key=f"dropngo_laundry_upload_{selected_month}",
         help="Reads Linen HK charges and daily Guest Laundry by room.",
     )
-    if bonvivo_upload is None or dropngo_upload is None:
-        if bonvivo_upload is not None or dropngo_upload is not None:
-            st.sidebar.caption("Upload both reports to continue; each file stays in its own field.")
+    if bonvivo_upload is None and dropngo_upload is None:
         return
 
-    try:
-        validate_upload_size(bonvivo_upload)
-        validate_upload_size(dropngo_upload)
-        bonvivo_rows = room_cost.parse_bonvivo_linen_workbook(bonvivo_upload, selected_month)
-        dropngo_linen_rows = room_cost.parse_dropngo_linen_workbook(dropngo_upload, selected_month)
-        dropngo_guest_rows = room_cost.parse_dropngo_guest_laundry_workbook(dropngo_upload, selected_month)
+    bonvivo_rows, dropngo_linen_rows, dropngo_guest_rows, parse_errors = _parse_laundry_report_sections(
+        bonvivo_upload, dropngo_upload, selected_month,
+    )
 
-        linen_rows = pd.concat([bonvivo_rows, dropngo_linen_rows], ignore_index=True)
+    valid_linen_rows = [rows for rows in (bonvivo_rows, dropngo_linen_rows) if not rows.empty]
+    if valid_linen_rows:
+        linen_rows = pd.concat(valid_linen_rows, ignore_index=True)
         linen_totals = linen_rows.groupby("Date", as_index=False)["Linen_Laundry"].sum()
         imported_linen = pd.DataFrame(index=range(len(linen_totals)), columns=room_cost.DAILY_COLUMNS)
         imported_linen["Date"] = linen_totals["Date"]
         imported_linen["Linen_Laundry"] = linen_totals["Linen_Laundry"]
-        saved_guest_rows = room_cost.load_guest_laundry_data(selected_month)
-    except Exception as exc:
-        show_validation_banner([f"Laundry reports: {exc}"], level="error")
+    else:
+        imported_linen = pd.DataFrame(columns=room_cost.DAILY_COLUMNS)
+
+    if parse_errors:
+        box.warning("Some laundry data could not be read: " + " | ".join(parse_errors))
+    if imported_linen.empty and dropngo_guest_rows.empty:
+        if not parse_errors:
+            box.warning("No laundry data was found in the uploaded reports.")
         return
+
+    saved_guest_rows = room_cost.load_guest_laundry_data(selected_month)
 
     duplicate_dates = sorted(
         (set(saved_daily_costs["Date"]) & set(imported_linen["Date"]))
         | (set(saved_guest_rows["Date"]) & set(dropngo_guest_rows["Date"]))
     )
     if duplicate_dates:
-        st.sidebar.warning("Laundry data exists for: " + ", ".join(duplicate_dates))
-        replace_confirmed = st.sidebar.checkbox(
-            "Confirm replacement for these laundry dates",
-            key=f"laundry_reports_replace_{selected_month}",
-        )
+        box.warning("Laundry data exists for: " + ", ".join(duplicate_dates))
+        confirmation_label = "I confirm replacing the saved laundry data for these dates"
     else:
-        replace_confirmed = False
+        confirmation_label = "I reviewed the imported laundry data and confirm saving it"
+
+    confirmation_signature = "|".join(
+        [
+            *(
+                f"linen:{row.Date}:{row.Linen_Laundry}"
+                for row in imported_linen.itertuples(index=False)
+            ),
+            *(
+                f"guest:{row.Date}:{row.Guest_Laundry_Cost}"
+                for row in dropngo_guest_rows.itertuples(index=False)
+            ),
+        ]
+    )
+    confirmation_key = hashlib.sha256(confirmation_signature.encode("utf-8")).hexdigest()[:12]
+    save_confirmed = box.checkbox(
+        confirmation_label,
+        key=f"laundry_reports_confirm_{selected_month}_{confirmation_key}",
+    )
 
     dng_linen_total = float(dropngo_linen_rows["Linen_Laundry"].sum())
     dng_guest_total = float(dropngo_guest_rows["Guest_Laundry_Cost"].sum())
-    if st.sidebar.button(
+    if box.button(
         "Save Laundry Reports",
         key=f"laundry_reports_save_{selected_month}",
-        disabled=bool(duplicate_dates) and not replace_confirmed,
+        disabled=not save_confirmed,
         type="primary",
     ):
         try:
-            merged = room_cost.merge_daily_room_costs(
-                saved_daily_costs, imported_linen,
-                replace_dates=replace_confirmed, month=selected_month,
-            )
-            room_cost.save_daily_room_costs(selected_month, merged)
+            if not imported_linen.empty:
+                merged = room_cost.merge_daily_room_costs(
+                    saved_daily_costs, imported_linen,
+                    replace_dates=save_confirmed, month=selected_month,
+                )
+                room_cost.save_daily_room_costs(selected_month, merged)
             if not dropngo_guest_rows.empty:
                 room_cost.save_guest_laundry_data(
-                    selected_month, dropngo_guest_rows, replace_dates=replace_confirmed,
+                    selected_month, dropngo_guest_rows, replace_dates=save_confirmed,
                 )
-            st.sidebar.success(
-                f"Saved combined Linen HK Rp {imported_linen['Linen_Laundry'].sum():,.0f}; "
+            saved_linen_total = float(imported_linen["Linen_Laundry"].sum())
+            st.session_state[notice_key] = (
+                f"Saved combined Linen HK Rp {saved_linen_total:,.0f}; "
                 f"Drop N Go guest laundry Rp {dng_guest_total:,.0f}."
             )
             st.rerun()
         except Exception as exc:
             show_validation_banner([f"Laundry reports: {exc}"], level="error")
-    st.sidebar.caption(
+    box.caption(
         f"Bonvivo Linen HK Rp {bonvivo_rows['Linen_Laundry'].sum():,.0f} + "
         f"Drop N Go Linen HK Rp {dng_linen_total:,.0f}; "
         f"Drop N Go Guest Laundry Rp {dng_guest_total:,.0f} / "
         f"{dropngo_guest_rows['Room_Nights'].sum():,.0f} rooms."
     )
+
+
+def _parse_laundry_report_sections(bonvivo_upload, dropngo_upload, selected_month: str):
+    """Parse available laundry sections independently so one failure does not discard the others."""
+    bonvivo_rows = pd.DataFrame(columns=room_cost.DAILY_COLUMNS)
+    dropngo_linen_rows = pd.DataFrame(columns=room_cost.DAILY_COLUMNS)
+    dropngo_guest_rows = pd.DataFrame(
+        columns=["Date", "Room_Nights", "Room_Numbers", "Guest_Laundry_Cost"]
+    )
+    parse_errors = []
+    if bonvivo_upload is not None:
+        try:
+            validate_upload_size(bonvivo_upload)
+            bonvivo_rows = room_cost.parse_bonvivo_linen_workbook(bonvivo_upload, selected_month)
+        except Exception as exc:
+            parse_errors.append(f"Bonvivo: {exc}")
+    if dropngo_upload is not None:
+        try:
+            validate_upload_size(dropngo_upload)
+            dropngo_linen_rows = room_cost.parse_dropngo_linen_workbook(dropngo_upload, selected_month)
+        except Exception as exc:
+            parse_errors.append(f"Drop N Go Linen HK: {exc}")
+        try:
+            validate_upload_size(dropngo_upload)
+            dropngo_guest_rows = room_cost.parse_dropngo_guest_laundry_workbook(dropngo_upload, selected_month)
+        except Exception as exc:
+            parse_errors.append(f"Drop N Go Guest Laundry: {exc}")
+    return bonvivo_rows, dropngo_linen_rows, dropngo_guest_rows, parse_errors
 
 
 def render_sr_separator() -> None:
@@ -238,9 +294,12 @@ def render_sr_separator() -> None:
     st.markdown('<div class="main-header">Warehouse Stock Request (SR) Separator</div>', unsafe_allow_html=True)
     st.markdown(f'<div class="sub-header">Hotel • Gudang Central Issuing to Housekeeping • <b>{sr_report_title}</b></div>', unsafe_allow_html=True)
 
-    if sr_df.empty:
+    has_sr_data = not sr_df.empty
+    if not has_sr_data:
         ui_components.render_empty_state(
-            "No SR PDFs loaded. Daily room costs can still be entered; the SR component is currently Rp 0."
+            "No SR PDFs loaded yet.",
+            "Upload Stock Request PDFs in the sidebar to see spend, quantities, and category "
+            "breakdowns. Daily room costs can still be entered below.",
         )
         st.markdown("""
         ### About Warehouse Stock Request (SR) Separator
@@ -261,9 +320,11 @@ def render_sr_separator() -> None:
     period_identity = sr_report_title + "\x1f" + sr_df[identity_columns].to_csv(index=False)
     period_key = hashlib.sha256(period_identity.encode("utf-8")).hexdigest()[:12]
 
-    current_month = pd.Timestamp.today().strftime("%Y-%m")
+    today = pd.Timestamp.today().date()
+    current_month = today.strftime("%Y-%m")
+    yesterday_month = (pd.Timestamp(today) - pd.Timedelta(days=1)).strftime("%Y-%m")
     sr_dates = pd.to_datetime(sr_df.get("Date", pd.Series(dtype=str)), errors="coerce", format="mixed")
-    available_months = {current_month}
+    available_months = {current_month, yesterday_month}
     available_months.update(sr_dates.dropna().dt.strftime("%Y-%m").tolist())
     room_cost_dir = room_cost.get_room_cost_storage_dir()
     if os.path.isdir(room_cost_dir):
@@ -272,9 +333,13 @@ def render_sr_separator() -> None:
             if re.fullmatch(r"\d{4}-\d{2}\.json", name)
         )
     month_options = sorted(available_months, reverse=True)
-    preferred_month = next(
-        (month for month in month_options if month in set(sr_dates.dropna().dt.strftime("%Y-%m"))),
-        current_month,
+    preferred_month = (
+        yesterday_month
+        if yesterday_month != current_month
+        else next(
+            (month for month in month_options if month in set(sr_dates.dropna().dt.strftime("%Y-%m"))),
+            current_month,
+        )
     )
     selected_month = st.sidebar.selectbox(
         "Room Cost Month (YYYY-MM)",
@@ -288,7 +353,11 @@ def render_sr_separator() -> None:
         saved_daily_costs = pd.DataFrame(columns=room_cost.DAILY_COLUMNS)
         show_validation_banner([str(exc)], level="error")
 
+    room_cost_box = st.sidebar.expander("🏨 Daily Room Cost Inputs", expanded=False)
+    room_cost_box.caption("Optional inputs for occupancy, room sold, energy, and laundry.")
+
     _render_room_cost_uploader(
+        box=room_cost_box,
         section="DSR",
         prefix="night_audit",
         uploader_label="Upload Night Audit Report (.xlsx)",
@@ -306,6 +375,7 @@ def render_sr_separator() -> None:
     )
 
     _render_room_cost_uploader(
+        box=room_cost_box,
         section="Energy Cost",
         prefix="energy_cost",
         uploader_label="Upload Energy Cost workbook (.xlsx)",
@@ -322,7 +392,7 @@ def render_sr_separator() -> None:
         selected_month=selected_month,
     )
 
-    _render_laundry_reports_uploader(selected_month, saved_daily_costs)
+    _render_laundry_reports_uploader(room_cost_box, selected_month, saved_daily_costs)
 
     room_cost_daily_df = pd.DataFrame()
     room_cost_monthly_df = pd.DataFrame()
@@ -353,11 +423,14 @@ def render_sr_separator() -> None:
     ui_components.render_kpi_row([
         {'label': 'OCCUPANCY MTD', 'value': f"{occupancy_pct:.1f}%" if pd.notna(occupancy_pct) else 'N/A',
          'delta': f"Average daily occupancy • {selected_month}", 'delta_tone': 'neutral', 'show_arrow': False},
-        {'label': 'ROOM SOLD MTD', 'value': f"{total_rooms_sold:,.0f}",
-         'delta': f"Cumulative room nights • {selected_month}", 'delta_tone': 'neutral', 'show_arrow': False},
+        {'label': 'ROOM SOLD MTD',
+         'value': f"{total_rooms_sold:,.0f}" if rooms_sold_valid else 'N/A',
+         'delta': f"Cumulative room nights • {selected_month}" if rooms_sold_valid else 'Belum ada data Night Audit',
+         'delta_tone': 'neutral', 'show_arrow': False},
         {'label': 'SR SPEND / ROOM SOLD',
-         'value': format_idr(spend_per_room_sold) if rooms_sold_valid else 'N/A',
-         'delta': 'Total SR spend per room sold', 'delta_tone': 'neutral', 'show_arrow': False},
+         'value': format_idr(spend_per_room_sold) if rooms_sold_valid and has_sr_data else 'N/A',
+         'delta': 'Total SR spend per room sold' if has_sr_data else 'Belum ada data SR',
+         'delta_tone': 'neutral', 'show_arrow': False},
     ])
 
     excel_sr_bytes = exporter.create_sr_separated_excel(
@@ -408,26 +481,34 @@ def render_sr_separator() -> None:
     )
 
     ui_components.render_kpi_row([
-        {'label': 'TOTAL SPEND (SR)', 'value': format_idr(tot_amt),
-         'delta': f"{len(sr_df)} line items issued", 'delta_tone': 'neutral', 'show_arrow': True},
-        {'label': 'TOTAL QUANTITY', 'value': f"{tot_qty:,.0f}",
-         'delta': 'Across all units & categories', 'delta_tone': 'pos', 'show_arrow': True},
-        {'label': 'UNIQUE ITEMS', 'value': str(tot_items),
-         'delta': 'Distinct products ordered', 'delta_tone': 'neutral', 'show_arrow': True},
-        {'label': 'SR ORDERS COUNT', 'value': str(tot_order),
-         'delta': 'Warehouse vouchers processed', 'delta_tone': 'pos', 'show_arrow': True},
+        {'label': 'TOTAL SPEND (SR)',
+         'value': format_idr(tot_amt) if has_sr_data else 'N/A',
+         'delta': f"{len(sr_df)} line items issued" if has_sr_data else 'Belum ada data SR',
+         'delta_tone': 'neutral', 'show_arrow': has_sr_data},
+        {'label': 'TOTAL QUANTITY',
+         'value': f"{tot_qty:,.0f}" if has_sr_data else 'N/A',
+         'delta': 'Across all units & categories' if has_sr_data else 'Belum ada data SR',
+         'delta_tone': 'pos', 'show_arrow': has_sr_data},
+        {'label': 'UNIQUE ITEMS',
+         'value': str(tot_items) if has_sr_data else 'N/A',
+         'delta': 'Distinct products ordered' if has_sr_data else 'Belum ada data SR',
+         'delta_tone': 'neutral', 'show_arrow': has_sr_data},
+        {'label': 'SR ORDERS COUNT',
+         'value': str(tot_order) if has_sr_data else 'N/A',
+         'delta': 'Warehouse vouchers processed' if has_sr_data else 'Belum ada data SR',
+         'delta_tone': 'pos', 'show_arrow': has_sr_data},
     ])
 
-    # Tabs
+    # Tabs — short labels keep all eight reachable without horizontal scrolling.
     tab_overview, tab_gs, tab_cs, tab_ps, tab_pst, tab_all, tab_exp, tab_room_cost = st.tabs([
-        "📊 Category Overview",
-        "🛎️ Guest Supplies",
-        "🧹 Cleaning Supplies",
-        "🧻 Paper Supplies",
-        "📑 Print & Stationery",
-        "📋 All Stock Requests Log",
-        "📥 Excel Export",
-        "🏨 Daily Room Cost"
+        "📊 Overview",
+        "🛎️ Guest",
+        "🧹 Cleaning",
+        "🧻 Paper",
+        "📑 Print",
+        "📋 All SR",
+        "📥 Export",
+        "🏨 Room Cost"
     ])
 
     cat_order = ['Guest Supplies', 'Cleaning Supplies', 'Paper Supplies', 'Print & Stationery']
@@ -569,13 +650,16 @@ def render_sr_separator() -> None:
         )
 
     with tab_room_cost:
+        if "manual_daily_entry_success" in st.session_state:
+            st.success(st.session_state.pop("manual_daily_entry_success"))
         st.markdown(f"### Daily Room Cost • {selected_month}")
         month_start_date = pd.Timestamp(f"{selected_month}-01").date()
         month_end_date = pd.Period(selected_month).end_time.date()
-        default_entry_date = (
-            min(pd.Timestamp.today().date() - pd.Timedelta(days=1), month_end_date)
-            if selected_month == pd.Timestamp.today().strftime("%Y-%m")
-            else month_end_date
+        # Yesterday, clamped into the selected month: on the 1st, yesterday is
+        # last month and Streamlit rejects a value below min_value.
+        default_entry_date = min(
+            max(pd.Timestamp.today().date() - pd.Timedelta(days=1), month_start_date),
+            month_end_date,
         )
         manual_date = st.date_input(
             "Manual entry date",
@@ -756,7 +840,9 @@ def render_sr_separator() -> None:
                     remarks=remarks,
                     entries=pd.DataFrame(manual_records),
                 )
-                st.success(f"Input manual tanggal {manual_date_text} tersimpan di SQLite.")
+                st.session_state["manual_daily_entry_success"] = (
+                    f"Input manual tanggal {manual_date_text} tersimpan di SQLite."
+                )
                 st.rerun()
 
         if room_cost_daily_df.empty:
