@@ -14,18 +14,28 @@ The application streamlines hotel financial reconciliation across two primary wo
    - Compares actual expenditures against departmental budget lines, identifying cost drivers and variance statuses (*On Track*, *Under Budget*, *Over Budget*, *Unbudgeted*).
    - Normalizes spend and item usage by room sold (**Per-Room Ratios** tab) so months with different occupancy stay comparable: cost per room, budget per room, variance per room, and item quantity per 100 rooms. Room sold and occupancy are prefilled from saved daily room costs when the month label maps to a stored `YYYY-MM` key.
    - Tracks per-room spend across months (**Per-Room Trend**), flags items whose usage per 100 rooms jumped above their trailing 3-month average (**Usage Spike Alerts**), and reports a combined **CPOR** (ledger spend + utilities + linen laundry per room).
-   - Accepts **multiple ZIP archives** at once when uploading months; each archive is extracted into its own sandboxed directory and duplicate month labels are skipped with a warning.
+    - Loads data from discovered local month folders, individual Excel uploads, or **multiple ZIP archives**. ZIP archives are extracted into separate sandboxed directories and duplicate month labels are skipped with a warning.
+    - Organizes analysis into monthly summary, executive dashboard, item totals, transaction drilldown, budget variance, per-room ratios, month-over-month comparison, and Excel export views.
    - Generates and exports comprehensive, multi-tab audit-ready Excel reports.
 
 2. **Gudang Central SR Separator**
-   - Ingests and parses warehouse Store Request (SR) PDF vouchers issued to Housekeeping.
+    - Ingests warehouse Store Request (SR) PDF vouchers from the local SR folder or from one or more uploaded PDFs.
    - Categorizes individual items into 4 operational supply categories:
      - 🧼 **Guest Supplies** (amenities, dental kits, bottled water, bath amenities, etc.)
      - 🧹 **Cleaning Supplies** (chemicals, trash bags, mops, sanitizers, gloves, etc.)
      - 🧻 **Paper Supplies** (facial tissues, toilet rolls, hand towels, laundry packaging bags, etc.)
      - 📄 **Print & Stationery** (guest comments, discrepancy slips, stationery, etc.)
-   - Generates separated summary workbooks and downloadable Excel breakdowns.
+    - Filters and searches the complete SR log, with a CSV download for the filtered results.
+    - Generates a separated Excel workbook with a period summary, category breakdowns, and an all-items audit sheet.
   - Calculates **Daily Room Cost** from uploaded room nights, water, electricity, linen laundry, and SR vouchers.
+
+## Using the Application
+
+After starting the app, sign in with the password configured through `.streamlit/secrets.toml` or `HOTEL_APP_PASSWORD`. Use the sidebar to switch between **Monthly Expense Tracker** and **Stock Request (SR) Separator**.
+
+In **Monthly Expense Tracker**, select a local month folder, upload a month’s Excel files, or upload ZIP archives containing month folders. The Detail Trial Balance (DTB) is required; the Income Statement and Consumption Report are optional. Review the monthly and per-room analyses, then download the full separated Excel workbook or individual category CSV files.
+
+In **Stock Request (SR) Separator**, load PDFs from the configured SR folder or upload one or more PDFs. Review category summaries and the searchable, filterable SR log, export filtered rows as CSV, or download the full separated Excel workbook. The **Daily Room Cost** tab contains the daily operating-cost and morning-briefing workflows described below.
 
 ### Daily Room Cost
 
@@ -76,9 +86,10 @@ Water, electricity, and linen laundry are divided by that day's room nights. SR 
   - `matcher.py`: 100% transaction enrichment and budget reconciliation engine.
   - `exporter.py`: Excel workbook generation using OpenPyXL with stylized formatting.
   - `sr_parser.py`: Regex- and keyword-driven PDF extraction for warehouse store requisitions.
-  - `room_cost.py`: Daily Excel validation, MTD room-cost calculations, and local month-scoped storage.
-  - `data/`: Automatic month folder discovery and portable filesystem resolution.
-  - `ui/`: Security guardrails, password protection, and Indonesian Rupiah currency formatting.
+  - `room_cost.py`: Daily Excel validation, MTD room-cost calculations, and room-cost workflows.
+  - `briefing_template.py`: Fills the housekeeping morning-briefing Excel template.
+  - `data/`: Month discovery, parsing, room-cost calculations, and local SQLite storage.
+  - `ui/`: Authentication, security guardrails, formatting, and shared UI styles/assets.
 
 ---
 
@@ -210,6 +221,8 @@ amazing-mendel/
 ├── exporter.py             # Formatted Excel export generation
 ├── sr_parser.py            # Warehouse Store Request PDF parser and classifier
 ├── room_cost.py            # Daily Room Cost validation, persistence, and calculations
+├── briefing_template.py    # Morning-briefing Excel template export
+├── ui_components.py        # Shared Streamlit components
 ├── separate_expenses.py    # Command-line interface for batch processing
 ├── build_windows_exe.py    # PyInstaller script for standalone Windows builds
 ├── run.sh                  # Convenience bash script to run the Streamlit app
@@ -218,11 +231,20 @@ amazing-mendel/
 ├── CHANGELOG.md            # Release changelog
 ├── README.md               # Documentation and usage guide
 ├── data/
-│   └── months.py           # Month folder discovery, caching, and data combination
+│   ├── calculator.py       # Per-room metrics, trends, CPOR, and usage alerts
+│   ├── months.py           # Month folder discovery, caching, and data combination
+│   ├── parsers.py          # Supporting data parsers
+│   └── storage.py          # Local SQLite persistence
+├── static/
+│   └── hotel_bg.svg         # Login background artwork
 ├── ui/
 │   ├── auth.py             # Authentication gating
 │   ├── formatting.py       # Currency (IDR) and numeric presentation formatters
-│   └── security.py         # Path validation and file safety checks
+│   ├── hotel.png           # Hotel image asset
+│   ├── security.py         # Path validation and file safety checks
+│   └── styles/             # Light theme and metric-card styles
+│       ├── light_mode.css
+│       └── metric_cards.css
 ├── views/
 │   ├── monthly_tracker.py  # Monthly expense tracker & reconciliation UI view
 │   └── sr_separator.py     # Warehouse SR PDF separator UI view
