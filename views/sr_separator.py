@@ -23,6 +23,30 @@ def _parse_local_sr_pdfs(pdf_paths: tuple) -> pd.DataFrame:
     return sr_parser.parse_multiple_sr_pdfs(list(pdf_paths))
 
 
+def _available_room_cost_months(today: pd.Timestamp, sr_dates: pd.Series, room_cost_dir: str) -> list[str]:
+    """Build an explicit Room Cost month menu, including months without saved JSON yet."""
+    available = set()
+
+    # Keep a two-year reporting window visible even before data or SR files exist.
+    cursor = pd.Timestamp(today.year - 2, today.month, 1)
+    end = pd.Timestamp(today.year, today.month, 1)
+    while cursor <= end:
+        available.add(cursor.strftime("%Y-%m"))
+        cursor += pd.DateOffset(months=1)
+
+    available.add(today.strftime("%Y-%m"))
+    available.update(sr_dates.dropna().dt.strftime("%Y-%m").tolist())
+
+    if os.path.isdir(room_cost_dir):
+        available.update(
+            name[:-5]
+            for name in os.listdir(room_cost_dir)
+            if re.fullmatch(r"\d{4}-\d{2}\.json", name)
+        )
+
+    return sorted(available, reverse=True)
+
+
 def _format_room_cost_value(value) -> str:
     return "Belum lengkap" if pd.isna(value) else format_idr(value)
 
@@ -324,15 +348,9 @@ def render_sr_separator() -> None:
     current_month = today.strftime("%Y-%m")
     yesterday_month = (pd.Timestamp(today) - pd.Timedelta(days=1)).strftime("%Y-%m")
     sr_dates = pd.to_datetime(sr_df.get("Date", pd.Series(dtype=str)), errors="coerce", format="mixed")
-    available_months = {current_month, yesterday_month}
-    available_months.update(sr_dates.dropna().dt.strftime("%Y-%m").tolist())
     room_cost_dir = room_cost.get_room_cost_storage_dir()
-    if os.path.isdir(room_cost_dir):
-        available_months.update(
-            name[:-5] for name in os.listdir(room_cost_dir)
-            if re.fullmatch(r"\d{4}-\d{2}\.json", name)
-        )
-    month_options = sorted(available_months, reverse=True)
+    month_options = _available_room_cost_months(pd.Timestamp(today), sr_dates, room_cost_dir)
+    month_options = sorted(month_options, reverse=True)
     preferred_month = (
         yesterday_month
         if yesterday_month != current_month

@@ -671,6 +671,33 @@ class TestDailyRoomCost:
         november_30 = imported.loc[imported["Date"] == "2026-11-30", "Linen_Laundry"]
         assert november_30.iloc[0] == 908500
 
+    def test_bonvivo_parser_uses_price_column_in_real_layout(self):
+        workbook_buffer = BytesIO()
+        workbook = openpyxl.Workbook()
+        sheet = workbook.active
+        sheet.title = "LINEN HK"
+        sheet.cell(7, 2, "TANGGAL")
+        sheet.cell(7, 3, pd.Timestamp("2026-12-01").to_pydatetime())
+        sheet.cell(7, 34, "QTY")
+        sheet.cell(7, 35, "PRICE")
+        sheet.cell(9, 2, "SHEET TWIN")
+        sheet.cell(9, 3, 47)
+        sheet.cell(9, 34, 398)
+        sheet.cell(9, 35, 2750)
+        sheet.cell(10, 1, "TOTAL")
+        workbook.save(workbook_buffer)
+        workbook_buffer.seek(0)
+
+        imported = room_cost.parse_bonvivo_linen_workbook(workbook_buffer, "2026-12")
+
+        assert imported.loc[imported["Date"] == "2026-12-01", "Linen_Laundry"].iloc[0] == 129250
+        with tempfile.TemporaryDirectory() as storage_dir:
+            room_cost.save_daily_room_costs("2026-12", imported, storage_dir)
+            reloaded = room_cost.load_daily_room_costs("2026-12", storage_dir)
+        assert len(reloaded) == 1
+        assert reloaded.iloc[0]["Linen_Laundry"] == 129250
+
+
     def test_guest_laundry_parse_error_does_not_discard_bonvivo_linen(self, monkeypatch):
         from views import sr_separator
 

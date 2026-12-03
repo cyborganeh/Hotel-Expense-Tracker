@@ -471,12 +471,19 @@ def parse_bonvivo_linen_workbook(source, month: str) -> pd.DataFrame:
 
         for header_index, (header_row, date_columns) in enumerate(header_rows):
             end_row = header_rows[header_index + 1][0] - 1 if header_index + 1 < len(header_rows) else worksheet.max_row
+
+            # Real Bonvivo workbooks place the item price in column AI (35).
+            # The synthetic/older format may use column AH (34) directly as price.
+            qty_header = re.sub(r"[^a-z0-9]", "", str(worksheet.cell(header_row, 34).value or "").lower())
+            price_header = re.sub(r"[^a-z0-9]", "", str(worksheet.cell(header_row, 35).value or "").lower())
+            price_col = 35 if qty_header == "qty" and price_header == "price" else 34
+
             for row_idx in range(header_row + 1, end_row + 1):
                 item_label = str(worksheet.cell(row_idx, 2).value or "").strip().lower()
                 row_label = str(worksheet.cell(row_idx, 1).value or "").strip().lower()
                 if "total" in row_label or "total" in item_label:
                     break
-                price = pd.to_numeric(worksheet.cell(row_idx, 34).value, errors="coerce")
+                price = pd.to_numeric(worksheet.cell(row_idx, price_col).value, errors="coerce")
                 if pd.isna(price) or price < 0:
                     continue
                 for col, date_value in date_columns.items():
