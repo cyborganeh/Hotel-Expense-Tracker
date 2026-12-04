@@ -542,11 +542,11 @@ def parse_dropngo_guest_laundry_workbook(source, month: str) -> pd.DataFrame:
                 re.sub(r"[^a-z0-9]", "", str(worksheet.cell(row_idx, col).value or "").lower())
                 for col in range(1, 5)
             }
-            if {"item", "price", "date"}.issubset(labels):
+            if {"item", "price"}.issubset(labels):
                 header_row = row_idx
                 break
         if header_row is None:
-            raise ValueError("Could not find Item, price, and Date headers in GUEST LAUNDRY.")
+            raise ValueError("Could not find Item and price headers in GUEST LAUNDRY.")
 
         day_by_column = {}
         merged_headers = {
