@@ -53,13 +53,15 @@ Use **DSR** in the SR Separator to import the Daily Sales Report `.pdf`. The imp
 
 Use **Energy Cost** to import daily electricity and water from a workbook with `Tanggal`, `Penggunaan Listrik`, and `Penggunaan Air` columns. Day numbers such as `1` through `31` are interpreted in the selected month. When a date has no room-sold record yet, its imported utility values are saved while room nights remain blank; they are not treated as zero.
 
+Use **SR Budget** to set the month's Stock Request (SR) allocation in IDR. The value is stored per month in the local SQLite database. It drives the SR budget utilization shown in the morning briefing, which compares actual MTD SR spend against the month's budget and its prorated (elapsed-days) pace.
+
 Use **Laundry Reports** to upload both the Bonvivo and Drop N Go monthly workbooks together. Daily room-linen cost combines the `LINEN HK` detail from both reports, including Bonvivo regular, Spotting/OOO, and prewash charges; Linen FBS and invoice VAT are excluded. Drop N Go guest laundry is calculated separately from item quantities, prices, dates, and room columns, then saved as daily room count and cost. Replacing dates requires confirmation and leaves other manual briefing entries untouched.
 
 In **Daily Room Cost**, use **Input Manual Harian** to enter or update a date without uploading a workbook. The form saves occupancy, room sold, water, electricity, linen, staff incharge, RA room credits, Drop N Go laundry, Public Area activities, and follow-up remarks to the local SQLite database. Existing values for the selected date are loaded for editing; saving replaces that date's manual entries and leaves other dates untouched.
 
-Use **Download Morning Briefing Template (.xlsx)** to export the user's seven-sheet housekeeping workbook. Its layout and existing fields are retained; saved data is filled only where the application has a matching field:
+Use **Download Morning Briefing Template (.xlsx)** to export the user's seven-sheet housekeeping workbook. The `Briefing` sheet is generated as a redesigned operational dashboard, while the six supporting sheets keep their template layout and are filled only where the application has a matching field:
 
-1. `Briefing` — daily occupancy, room sold, Room Attendant credits, room cost per occupied room, Drop N Go daily totals, Public Area project entries, and follow-up notes.
+1. `Briefing` — a generated two-panel operational dashboard with a KPI band showing the reference/operational dates, overnight occupancy, room sold, and MTD SR budget utilization. The left panel covers Room Cost, Drop N Go Laundry, SR Budget (monthly budget, actual MTD spend, utilization %, remaining budget), and follow-up remarks; the right panel covers Manpower/Section, Project RA credits, and Public Area project entries.
 2. `SR Total MTD` — SR vouchers and cumulative month-to-date spend.
 3. `Daily Linen Cost MTD` — daily linen and cumulative month-to-date cost.
 4. `Guest Laundry MTD` — Drop N Go room count, daily cost, cost per room, and cumulative total.
