@@ -24,6 +24,59 @@ def calculate_mtd_occupancy_and_room_nights(
     return occupancy_mtd, room_nights_mtd
 
 
+def calculate_sr_budget_metrics(
+    month: str,
+    actual_spend: float,
+    budget: float,
+    room_nights_mtd: int,
+    elapsed_days: int,
+) -> dict:
+    """Compare SR spend against the monthly budget.
+
+    Prorates the budget by elapsed days (pace), and normalizes budget and
+    actual by projected room nights (efficiency). Returns NaN ratios when the
+    denominator is unavailable so the UI can show N/A instead of dividing by 0.
+    """
+    nan = float("nan")
+    days_in_month = pd.Period(month, freq="M").days_in_month
+    elapsed = max(0, min(int(elapsed_days), days_in_month))
+    daily_budget = budget / days_in_month if budget > 0 else 0.0
+    budget_to_date = daily_budget * elapsed
+    utilization = actual_spend / budget * 100.0 if budget > 0 else nan
+    pace = actual_spend / budget_to_date * 100.0 if budget_to_date > 0 else nan
+    projected_room_nights = (
+        room_nights_mtd / elapsed * days_in_month
+        if elapsed > 0 and room_nights_mtd > 0 else 0.0
+    )
+    budget_per_room = budget / projected_room_nights if projected_room_nights > 0 else nan
+    actual_per_room = actual_spend / room_nights_mtd if room_nights_mtd > 0 else nan
+    variance_per_room = actual_per_room - budget_per_room
+    remaining = budget - actual_spend
+    if pd.isna(pace):
+        status = "No budget set"
+    elif pace <= 100.0:
+        status = "On Track"
+    elif pace <= 110.0:
+        status = "Watch"
+    else:
+        status = "Over Pace"
+    return {
+        "days_in_month": days_in_month,
+        "elapsed_days": elapsed,
+        "daily_budget": daily_budget,
+        "budget_to_date": budget_to_date,
+        "utilization_pct": utilization,
+        "pace_pct": pace,
+        "remaining": remaining,
+        "projected_room_nights": projected_room_nights,
+        "budget_per_room": budget_per_room,
+        "actual_per_room": actual_per_room,
+        "variance_per_room": variance_per_room,
+        "status": status,
+    }
+
+
+
 def merge_daily_room_costs(
     saved_df: pd.DataFrame,
     imported_df: pd.DataFrame,

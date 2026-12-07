@@ -75,6 +75,12 @@ def _connect_room_cost_database(storage_dir: Optional[str] = None) -> sqlite3.Co
         )
     """)
     connection.execute("""
+        CREATE TABLE IF NOT EXISTS sr_budgets (
+            month TEXT PRIMARY KEY,
+            budget REAL NOT NULL DEFAULT 0
+        )
+    """)
+    connection.execute("""
         CREATE TABLE IF NOT EXISTS manual_daily_entries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             date TEXT NOT NULL,
@@ -405,3 +411,29 @@ def save_daily_room_costs(month: str, daily_df: pd.DataFrame, storage_dir: Optio
         connection.commit()
     finally:
         connection.close()
+
+
+def load_sr_budget(month: str, storage_dir: Optional[str] = None) -> float:
+    """Return the saved monthly SR budget, or 0.0 when unset."""
+    connection = _connect_room_cost_database(storage_dir)
+    try:
+        row = connection.execute(
+            "SELECT budget FROM sr_budgets WHERE month = ?", (_month_key(month),)
+        ).fetchone()
+    finally:
+        connection.close()
+    return float(row[0]) if row and row[0] is not None else 0.0
+
+
+def save_sr_budget(month: str, budget: float, storage_dir: Optional[str] = None) -> None:
+    """Upsert the monthly SR budget."""
+    connection = _connect_room_cost_database(storage_dir)
+    try:
+        connection.execute(
+            "INSERT OR REPLACE INTO sr_budgets (month, budget) VALUES (?, ?)",
+            (_month_key(month), float(budget)),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+

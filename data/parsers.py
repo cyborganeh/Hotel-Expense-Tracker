@@ -10,6 +10,7 @@ from typing import Optional
 
 import openpyxl
 import pandas as pd
+import pymupdf
 
 
 DAILY_COLUMNS = ["Date", "Occupancy", "Room_Nights", "Water", "Electricity", "Linen_Laundry"]
@@ -136,120 +137,58 @@ def parse_daily_room_cost_excel(source, month: str) -> pd.DataFrame:
     return _normalise_daily_frame(frame, month)
 
 
-def _as_date(value) -> Optional[str]:
-    """Coerce a cell value to a 'YYYY-MM-DD' string, or None when it is not a date."""
-    if value is None:
-        return None
-    if isinstance(value, (datetime, pd.Timestamp)):
-        return pd.Timestamp(value).strftime("%Y-%m-%d")
-    parsed = pd.to_datetime(value, errors="coerce", format="mixed")
-    if pd.isna(parsed):
-        return None
-    return parsed.strftime("%Y-%m-%d")
+_DSR_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?$")
 
-def _dsr_daily_row(rows) -> Optional[dict]:
-    """Read one DSR per-day sheet from its materialized rows.
 
-    Layout: DATE at row 5 col 6, TODAY ROOM SOLD at row with col-1 label
-    'ROOM SOLD' col 2, TODAY ROOM OCCUPANCY at the '%' label row col 2.
+def _dsr_today_value(page, label_key: str) -> Optional[str]:
+    """Return the first Today-Actual number on the statistic row labelled `label_key`."""
+    rows = {}
+    for x0, y0, _x1, _y1, word, *_ in page.get_text("words"):
+        rows.setdefault(round(y0), []).append((x0, word))
+    for y in sorted(rows):
+        cells = sorted(rows[y])
+        label = re.sub(r"[^a-z]", "", " ".join(w for x, w in cells if x < 170).lower())
+        if label != label_key:
+            continue
+        values = [w for x, w in cells if 170 <= x < 245 and _DSR_NUMBER.match(w)]
+        return values[0] if values else None
+    return None
+
+
+def parse_dsr_report(source, month: Optional[str] = None) -> pd.DataFrame:
+    """Extract one day's occupancy and room sold from a Daily Sales Report PDF.
+
+    Reads the Room Statistic block: DATE from the report header, ROOM SOLD and
+    ROOM OCCUPANCY from the Today / Actual column.
     """
-    def cell(row: int, column: int):
-        if 1 <= row <= len(rows) and 1 <= column <= len(rows[row - 1]):
-            return rows[row - 1][column - 1]
-        return None
-
-    def label(row: int) -> str:
-        return re.sub(r"[^a-z0-9]", "", str(cell(row, 1) or "").lower())
-
-    row_room_sold = next(
-        (r for r in range(1, len(rows) + 1) if label(r) == "roomsold"), None
-    )
-    row_occupancy = next(
-        (r for r in range(1, len(rows) + 1) if label(r) == "roomoccupancy"), None
-    )
-    if row_room_sold is None or row_occupancy is None:
-        return None
-
-    date_value = _as_date(cell(5, 6))
-    room_sold = cell(row_room_sold, 2)
-    occupancy = cell(row_occupancy, 2)
-    if date_value is None or room_sold is None or occupancy is None:
-        return None
-    if isinstance(occupancy, str):
-        return None
-    if 0 < occupancy <= 1:
-        occupancy = occupancy * 100
-    return {
-        "Date": date_value,
-        "Occupancy": occupancy,
-        "Room_Nights": room_sold,
-    }
-
-def parse_night_audit_report(source, month: Optional[str] = None) -> pd.DataFrame:
-    """Extract daily occupancy and room sold from a Night Audit / DSR workbook.
-
-    Supports two layouts:
-    1. DSR daily sheets: one sheet per day with DATE (F5), ROOM SOLD (B row), and
-       ROOM OCCUPANCY (B row); today's column "TODAY" holds the daily value.
-    2. Header-based rows: DATE / EXP OCC or ROOM SOLD / OCC (%) columns.
-    """
-    workbook = openpyxl.load_workbook(source, data_only=True, read_only=True)
+    if hasattr(source, "seek"):
+        source.seek(0)
+    if hasattr(source, "read"):
+        document = pymupdf.open(stream=source.read(), filetype="pdf")
+    else:
+        document = pymupdf.open(source)
     try:
-        records = []
-        for worksheet in workbook.worksheets:
-            sheet_rows = list(worksheet.iter_rows(values_only=True))
-            dsr_row = _dsr_daily_row(sheet_rows)
-            if dsr_row is not None:
-                records.append(dsr_row)
-                continue
+        if not document.page_count:
+            raise ValueError("DSR PDF has no pages.")
+        page = document[0]
+        date_match = re.search(r"\b(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})\b", page.get_text("text"))
+        room_sold = _dsr_today_value(page, "roomsold")
+        occupancy = _dsr_today_value(page, "roomoccupancy")
+        if date_match is None or room_sold is None or occupancy is None:
+            raise ValueError("Could not find DATE, ROOM SOLD, and ROOM OCCUPANCY in the DSR PDF.")
 
-            header_row = None
-            columns = {}
-            for row_idx, values in enumerate(sheet_rows, 1):
-                labels = {
-                    re.sub(r"[^a-z0-9]", "", str(value).strip().lower()): col_idx
-                    for col_idx, value in enumerate(values)
-                    if value is not None
-                }
-                date_col = labels.get("date")
-                room_sold_col = labels.get("expocc") or labels.get("roomsold")
-                occupancy_col = labels.get("occ") or labels.get("occpercent")
-                if date_col is not None and room_sold_col is not None and occupancy_col is not None:
-                    header_row = row_idx
-                    columns = {
-                        "Date": date_col,
-                        "Room_Nights": room_sold_col,
-                        "Occupancy": occupancy_col,
-                    }
-                    break
-            if header_row is None:
-                continue
-
-            for values in sheet_rows[header_row:]:
-                date_value = values[columns["Date"]] if columns["Date"] < len(values) else None
-                parsed_date = _as_date(date_value)
-                if parsed_date is None:
-                    continue
-                room_sold = values[columns["Room_Nights"]] if columns["Room_Nights"] < len(values) else None
-                occupancy = values[columns["Occupancy"]] if columns["Occupancy"] < len(values) else None
-                if room_sold is None or occupancy is None:
-                    continue
-                records.append({
-                    "Date": parsed_date,
-                    "Occupancy": occupancy,
-                    "Room_Nights": room_sold,
-                })
-
-        if records:
-            frame = pd.DataFrame(records)
-            frame["Water"] = pd.NA
-            frame["Electricity"] = pd.NA
-            frame["Linen_Laundry"] = pd.NA
-            detected_month = month or str(frame["Date"].iloc[0])[:7]
-            return _normalise_daily_frame(frame, detected_month, allow_missing_expenses=True)
-        raise ValueError("Could not find DATE, ROOM SOLD, and OCC (%) data in the workbook.")
+        frame = pd.DataFrame([{
+            "Date": " ".join(date_match.groups()),
+            "Occupancy": occupancy,
+            "Room_Nights": room_sold,
+            "Water": pd.NA,
+            "Electricity": pd.NA,
+            "Linen_Laundry": pd.NA,
+        }])
+        detected_month = month or pd.to_datetime(frame["Date"].iloc[0], dayfirst=True).strftime("%Y-%m")
+        return _normalise_daily_frame(frame, detected_month, allow_missing_expenses=True)
     finally:
-        workbook.close()
+        document.close()
 
 
 def parse_energy_cost_workbook(source, month: str) -> pd.DataFrame:

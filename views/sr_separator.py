@@ -68,8 +68,9 @@ def _render_room_cost_uploader(
     empty_caption: str,
     saved_daily_costs: pd.DataFrame,
     selected_month: str,
+    file_types: tuple = ("xlsx",),
 ) -> None:
-    """Render one of the four sidebar uploaders (daily cost / night audit / energy / linen).
+    """Render one of the four sidebar uploaders (daily cost / DSR / energy / linen).
 
     All four share the same flow: validate size → parse → detect duplicate dates →
     confirm replacement → save via merge_daily_room_costs → caption. Only the
@@ -81,7 +82,7 @@ def _render_room_cost_uploader(
         box.success(st.session_state.pop(notice_key))
     upload_key = f"{prefix}_upload_{selected_month}"
     uploaded = box.file_uploader(
-        uploader_label, type=["xlsx"], key=upload_key, help=help_text,
+        uploader_label, type=list(file_types), key=upload_key, help=help_text,
     )
     if uploaded is None:
         box.caption(empty_caption)
@@ -371,25 +372,40 @@ def render_sr_separator() -> None:
         saved_daily_costs = pd.DataFrame(columns=room_cost.DAILY_COLUMNS)
         show_validation_banner([str(exc)], level="error")
 
+    st.sidebar.markdown("### 🎯 SR Budget")
+    saved_sr_budget = room_cost.load_sr_budget(selected_month)
+    sr_budget = st.sidebar.number_input(
+        "Monthly SR budget (IDR)",
+        min_value=0.0,
+        step=100_000.0,
+        value=float(saved_sr_budget),
+        format="%.0f",
+        key=f"sr_budget_{selected_month}",
+        help="Monthly allocation for Stock Request supplies. Used for utilization, pace, and budget per room.",
+    )
+    if abs(float(sr_budget) - saved_sr_budget) > 0.5:
+        room_cost.save_sr_budget(selected_month, float(sr_budget))
+
     room_cost_box = st.sidebar.expander("🏨 Daily Room Cost Inputs", expanded=False)
     room_cost_box.caption("Optional inputs for occupancy, room sold, energy, and laundry.")
 
     _render_room_cost_uploader(
         box=room_cost_box,
         section="DSR",
-        prefix="night_audit",
-        uploader_label="Upload Night Audit Report (.xlsx)",
-        help_text="Extracts occupancy and room sold by date. Existing cost values are preserved.",
-        parser_fn=room_cost.parse_night_audit_report,
+        prefix="dsr",
+        uploader_label="Upload DSR Report (.pdf)",
+        help_text="Reads that day's occupancy and room sold from the Daily Sales Report PDF. Existing cost values are preserved.",
+        parser_fn=room_cost.parse_dsr_report,
         duplicate_warning="Room-night data exists for",
-        replace_checkbox_label="Confirm Night Audit replacement",
+        replace_checkbox_label="Confirm DSR replacement",
         save_button_label="Save Occupancy & Room Sold",
         success_msg_fn=lambda r: f"Saved {len(r)} dates; room sold total {r['Room_Nights'].sum():,.0f}.",
         caption_fn=lambda r: f"Detected {len(r)} dates and {r['Room_Nights'].sum():,.0f} room sold.",
-        error_prefix="Night Audit report",
+        error_prefix="DSR report",
         empty_caption="",
         saved_daily_costs=saved_daily_costs,
         selected_month=selected_month,
+        file_types=("pdf",),
     )
 
     _render_room_cost_uploader(
@@ -443,13 +459,70 @@ def render_sr_separator() -> None:
          'delta': f"Average daily occupancy • {selected_month}", 'delta_tone': 'neutral', 'show_arrow': False},
         {'label': 'ROOM SOLD MTD',
          'value': f"{total_rooms_sold:,.0f}" if rooms_sold_valid else 'N/A',
-         'delta': f"Cumulative room nights • {selected_month}" if rooms_sold_valid else 'Belum ada data Night Audit',
+         'delta': f"Cumulative room nights • {selected_month}" if rooms_sold_valid else 'Belum ada data DSR',
          'delta_tone': 'neutral', 'show_arrow': False},
         {'label': 'SR SPEND / ROOM SOLD',
          'value': format_idr(spend_per_room_sold) if rooms_sold_valid and has_sr_data else 'N/A',
          'delta': 'Total SR spend per room sold' if has_sr_data else 'Belum ada data SR',
          'delta_tone': 'neutral', 'show_arrow': False},
     ])
+
+    # Budget comparison: pace is prorated by elapsed days; efficiency by room nights.
+    # ponytail: single monthly total budget, no category split. Add per-category
+    # allocation when the Income Statement budget lines are wired into this view.
+    if sr_budget > 0:
+        selected_period = pd.Period(selected_month, freq="M")
+        current_period = pd.Period(pd.Timestamp(today), freq="M")
+        dsr_days = (
+            int(saved_daily_costs.loc[
+                pd.notna(saved_daily_costs["Room_Nights"]), "Date"
+            ].nunique())
+            if not saved_daily_costs.empty else 0
+        )
+        if selected_period > current_period:
+            elapsed_days = 0
+        elif selected_period == current_period:
+            elapsed_days = dsr_days or today.day
+        else:
+            elapsed_days = dsr_days or selected_period.days_in_month
+
+        bm = room_cost.calculate_sr_budget_metrics(
+            selected_month, float(tot_amt), float(sr_budget),
+            total_rooms_sold, elapsed_days,
+        )
+        pace_tone = 'pos' if bm['pace_pct'] <= 100 else ('neutral' if bm['pace_pct'] <= 110 else 'neg')
+        var_tone = 'neg' if bm['variance_per_room'] > 0 else 'pos'
+        ui_components.render_kpi_row([
+            {'label': 'SR BUDGET', 'value': format_idr(sr_budget),
+             'delta': f"Monthly allocation • {selected_month}", 'delta_tone': 'neutral', 'show_arrow': False},
+            {'label': 'BUDGET UTILIZATION',
+             'value': f"{bm['utilization_pct']:.1f}%" if pd.notna(bm['utilization_pct']) else 'N/A',
+             'delta': f"{format_idr(tot_amt)} of {format_idr(sr_budget)}",
+             'delta_tone': 'neutral', 'show_arrow': False},
+            {'label': 'PACE VS BUDGET',
+             'value': f"{bm['pace_pct']:.1f}%" if pd.notna(bm['pace_pct']) else 'N/A',
+             'delta': f"{bm['status']} • {bm['elapsed_days']}/{bm['days_in_month']} days",
+             'delta_tone': pace_tone, 'show_arrow': False},
+            {'label': 'BUDGET / ROOM',
+             'value': format_idr(bm['budget_per_room']) if pd.notna(bm['budget_per_room']) else 'N/A',
+             'delta': f"Projected {bm['projected_room_nights']:,.0f} room nights"
+                      if bm['projected_room_nights'] > 0 else 'Belum ada data DSR',
+             'delta_tone': 'neutral', 'show_arrow': False},
+            {'label': 'ACTUAL / ROOM',
+             'value': format_idr(bm['actual_per_room']) if pd.notna(bm['actual_per_room']) else 'N/A',
+             'delta': (f"{'+' if bm['variance_per_room'] > 0 else ''}"
+                       f"{format_idr(bm['variance_per_room'])} vs budget/room")
+                      if pd.notna(bm['variance_per_room']) else 'Belum ada data DSR',
+             'delta_tone': var_tone, 'show_arrow': False},
+            {'label': 'BUDGET REMAINING', 'value': format_idr(bm['remaining']),
+             'delta': f"Daily allowance {format_idr(bm['daily_budget'])}",
+             'delta_tone': 'neg' if bm['remaining'] < 0 else 'neutral', 'show_arrow': False},
+        ])
+        st.progress(
+            min(max(bm['utilization_pct'] / 100.0, 0.0), 1.0) if pd.notna(bm['utilization_pct']) else 0.0,
+            text=f"Budget used {bm['utilization_pct']:.1f}% • pace to date {bm['pace_pct']:.1f}%"
+                 if pd.notna(bm['pace_pct']) else "Budget used",
+        )
 
     excel_sr_bytes = exporter.create_sr_separated_excel(
         sr_df,
@@ -477,6 +550,7 @@ def render_sr_separator() -> None:
             sr_data=sr_df,
             daily_cost_data=saved_daily_costs,
             guest_laundry_data=room_cost.load_guest_laundry_data(selected_month),
+            sr_budget=float(sr_budget),
             manual_data_by_date={
                 report_date.isoformat(): room_cost.load_manual_briefing_data(report_date)
                 for report_date in {
@@ -716,7 +790,7 @@ def render_sr_separator() -> None:
                 if _has_daily_value("Occupancy"):
                     manual_occupancy = _daily_default("Occupancy")
                     st.metric("Occupancy (%)", f"{manual_occupancy:.2f}%")
-                    st.caption("Otomatis dari data harian / Night Audit")
+                    st.caption("Otomatis dari data harian / DSR")
                 else:
                     manual_occupancy = st.number_input(
                         "Occupancy (%)", min_value=0.0, max_value=100.0,
@@ -725,7 +799,7 @@ def render_sr_separator() -> None:
                 if _has_daily_value("Room_Nights"):
                     manual_room_nights = int(_daily_default("Room_Nights"))
                     st.metric("Room Sold", f"{manual_room_nights:,}")
-                    st.caption("Otomatis dari data harian / Night Audit")
+                    st.caption("Otomatis dari data harian / DSR")
                 else:
                     manual_room_nights = st.number_input(
                         "Room Sold", min_value=0, step=1, value=0,

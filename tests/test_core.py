@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 import pytest
 import pandas as pd
 import openpyxl
+import pymupdf
 
 # Ensure project root is on the path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -465,28 +466,30 @@ class TestDailyRoomCost:
         with pytest.raises(ValueError, match="Confirm replacement"):
             room_cost.save_guest_laundry_data("2026-11", imported, storage_dir=str(tmp_path))
 
-    def test_night_audit_parser_extracts_room_sold_and_occupancy(self):
-        workbook_buffer = BytesIO()
-        workbook = openpyxl.Workbook()
-        sheet = workbook.active
-        sheet.cell(1, 4, "DATE")
-        sheet.cell(1, 14, "EXP OCC")
-        sheet.cell(1, 17, "OCC (%)")
-        sheet.cell(2, 4, pd.Timestamp("2026-10-01").to_pydatetime())
-        sheet.cell(2, 14, 112)
-        sheet.cell(2, 17, 92.56)
-        sheet.cell(3, 4, pd.Timestamp("2026-10-02").to_pydatetime())
-        sheet.cell(3, 14, 100)
-        sheet.cell(3, 17, 82.65)
-        workbook.save(workbook_buffer)
-        workbook_buffer.seek(0)
+    def test_dsr_pdf_parser_extracts_room_sold_and_occupancy(self):
+        document = pymupdf.open()
+        page = document.new_page()
+        page.insert_text((40, 60), "Daily Sales Report")
+        page.insert_text((40, 76), "01 October 2026")
+        page.insert_text((40, 120), "Room Statistic")
+        page.insert_text((40, 140), "Today Actual Budget")
+        page.insert_text((35, 160), "- Room Sold")
+        page.insert_text((200, 160), "112")
+        page.insert_text((270, 160), "999")
+        page.insert_text((35, 174), "- Room Occupancy")
+        page.insert_text((182, 174), "92.56")
+        page.insert_text((270, 174), "99.99")
+        pdf_buffer = BytesIO()
+        document.save(pdf_buffer)
+        document.close()
+        pdf_buffer.seek(0)
 
-        audit_rows = room_cost.parse_night_audit_report(workbook_buffer, "2026-10")
+        dsr_rows = room_cost.parse_dsr_report(pdf_buffer, "2026-10")
 
-        assert audit_rows["Date"].tolist() == ["2026-10-01", "2026-10-02"]
-        assert audit_rows["Room_Nights"].tolist() == [112, 100]
-        assert audit_rows["Occupancy"].tolist() == [92.56, 82.65]
-        assert audit_rows["Water"].isna().all()
+        assert dsr_rows["Date"].tolist() == ["2026-10-01"]
+        assert dsr_rows["Room_Nights"].tolist() == [112]
+        assert dsr_rows["Occupancy"].tolist() == [92.56]
+        assert dsr_rows["Water"].isna().all()
 
     def test_night_audit_merge_preserves_saved_daily_costs(self):
         saved = self.daily_rows().iloc[:1].copy()
@@ -913,6 +916,7 @@ class TestDailyRoomCost:
                 "Guest_Laundry_Cost": 110000,
             }]),
             manual_data_by_date=manual_data,
+            sr_budget=57_516_828,
         )
         workbook = openpyxl.load_workbook(
             BytesIO(exported), data_only=False
@@ -923,44 +927,83 @@ class TestDailyRoomCost:
             "Daily PA", "PA Matrix", "Room Cost MTD",
         ]
         briefing = workbook["Briefing"]
-        assert briefing["A2"].value == (
-            f"Daily operational summary | {briefing_date.strftime('%Y-%m')} | "
-            "MTD details are in the supporting sheets"
-        )
-        assert briefing["B4"].value.date() == briefing_date
-        assert briefing["B5"].value == "=B4+1"
-        assert briefing["A6"].value == "OCCUPANCY & STAFF"
-        assert briefing["A7"].value == "Occupancy Semalam (%)"
-        assert briefing["B6"].value is None
-        assert "Room Cost MTD" in briefing["B7"].value
-        assert briefing["B7"].number_format == "0.00%"
-        assert briefing["A8"].value == "Room Sold"
-        assert "Room Cost MTD" in briefing["B8"].value
-        assert briefing["B9"].value == 1
-        assert briefing["B10"].value == "Dewi"
-        assert briefing["A12"].value == "ROOM COST | DETAIL HARI KEMARIN"
-        assert briefing["C13"].value == "Biaya Per Kamar (MTD)"
-        assert "SUM('Room Cost MTD'!$E$5:$E$" in briefing["C15"].value
-        assert "SUM('Room Cost MTD'!$F$5:$F$" in briefing["C16"].value
-        assert "SUM('Room Cost MTD'!$G$5:$G$" in briefing["C17"].value
-        assert "SUM('Room Cost MTD'!$C$5:$C$" in briefing["C15"].value
-        assert briefing["C18"].value == "=B14+C15+C16+C17"
-        assert briefing["A21"].value == "DROP N GO LAUNDRY | HARI KEMARIN"
-        assert briefing["A22"].value == "Rooms"
-        assert briefing["A23"].value == "2522, 2523, 2537\n2723, 2726"
-        assert briefing["A23"].alignment.wrap_text is True
-        assert briefing["A26"].value == "PROJECT RA | HARI INI"
-        assert briefing["A35"].value == "PROJECT PUBLIC AREA | HARI INI"
-        assert briefing["A46"].value == "REMARK / FOLLOW UP"
-        assert "A47:E49" in {str(cell_range) for cell_range in briefing.merged_cells.ranges}
-        assert briefing.print_area == "'Briefing'!$A$1:$E$49"
-        assert briefing["A37"].value == "Lobby"
-        assert briefing["B37"].value == "Polish floor"
-        assert briefing["A47"].value == "Check corridor lighting"
-        assert briefing["A28"].value == "Rina"
-        assert briefing["B28"].value == "Lamp inspection"
-        assert briefing["C28"].value == "Floor 5"
-        assert briefing["D28"].value == "18 Room — Open"
+        # Title bar.
+        assert briefing["B2"].value == "MORNING BRIEFING — HOUSEKEEPING OPERATIONAL SUMMARY"
+        assert briefing["B3"].value == f"Daily Operational Summary  |  Periode: {briefing_date.strftime('%Y-%m')}"
+        # KPI band labels.
+        assert briefing["B5"].value == "TANGGAL DATA (KEMARIN)"
+        assert briefing["C5"].value == "TANGGAL OPERASIONAL"
+        assert briefing["D5"].value == "OCCUPANCY SEMALAM"
+        assert briefing["F5"].value == "ROOM SOLD (SEMALAM)"
+        assert briefing["H5"].value == "UTILISASI SR BUDGET (MTD)"
+        # KPI values.
+        assert briefing["B6"].value.date() == briefing_date
+        assert briefing["C6"].value == "=B6+1"
+        assert "Room Cost MTD" in briefing["D6"].value
+        assert briefing["D6"].number_format == "0.00%"
+        assert "Room Cost MTD" in briefing["F6"].value
+        assert briefing["H6"].value == '=IFERROR(D25,"")'
+        assert briefing["H6"].number_format == "0.0%"
+        # Room cost table (left panel).
+        assert briefing["B9"].value == "1. ROOM COST | DETAIL HARI KEMARIN"
+        assert briefing["B10"].value == "Komponen Biaya"
+        assert briefing["C10"].value == "Kemarin / Kamar (IDR)"
+        assert briefing["D10"].value == "MTD / Kamar (IDR)"
+        assert briefing["B11"].value == "SR Supplies / kamar"
+        assert briefing["B12"].value == "Air / kamar"
+        assert briefing["B13"].value == "Listrik / kamar"
+        assert briefing["B14"].value == "Linen / kamar"
+        assert "SUM('Room Cost MTD'!$E$5:$E$" in briefing["D12"].value
+        assert "SUM('Room Cost MTD'!$F$5:$F$" in briefing["D13"].value
+        assert "SUM('Room Cost MTD'!$G$5:$G$" in briefing["D14"].value
+        assert "SUM('Room Cost MTD'!$C$5:$C$" in briefing["D12"].value
+        assert briefing["B15"].value == "TOTAL ROOM COST / KAMAR"
+        assert briefing["C15"].value == "=IF(COUNT(C11:C14)<4,,SUM(C11:C14))"
+        assert briefing["D15"].value == "=IF(COUNT(D11:D14)<4,,SUM(D11:D14))"
+        # Manpower / section (right panel).
+        assert briefing["F9"].value == "5. MANPOWER & SECTION ASSIGNMENT (HARI INI)"
+        assert briefing["F10"].value == "Supervisor"
+        assert briefing["G10"].value == "Room Attendant"
+        assert briefing["H10"].value == "Section / Floor"
+        assert briefing["I10"].value == "Credit / Amount"
+        assert briefing["F16"].value == "Jumlah Staff RA:"
+        assert briefing["G16"].value == '=COUNTA(G11:G15)&" Orang"'
+        assert briefing["I16"].value == "=COUNTA(I11:I15)"
+        # Drop N Go.
+        assert briefing["B17"].value == "2. DROP N GO LAUNDRY | HARI KEMARIN"
+        assert briefing["B18"].value == "Rooms (Sold)"
+        assert briefing["C18"].value == "Laundry Cost (IDR)"
+        assert briefing["D18"].value == "Cost / Room (IDR)"
+        assert "Guest Laundry MTD" in briefing["B19"].value
+        assert "Guest Laundry MTD" in briefing["C19"].value
+        # Project RA.
+        assert briefing["F17"].value == "6. PROJECT RA | HARI INI"
+        assert briefing["F19"].value == "Rina"
+        assert briefing["G19"].value == "Lamp inspection"
+        assert briefing["H19"].value == "Floor 5"
+        assert briefing["I19"].value == "18 Room — Open"
+        # SR budget.
+        assert briefing["B21"].value == "3. SR BUDGET | MTD"
+        assert briefing["B22"].value == "Deskripsi Budget"
+        assert briefing["D22"].value == "Nilai / Persentase"
+        assert briefing["B23"].value == "Budget Bulan Ini (IDR)"
+        assert briefing["D23"].value == 57_516_828
+        assert briefing["B24"].value == "Actual SR (MTD) (IDR)"
+        assert "SR Total MTD" in briefing["D24"].value
+        assert briefing["B25"].value == "Utilisasi Budget (%)"
+        assert briefing["D25"].value == '=IFERROR(D24/D23,"")'
+        assert briefing["D25"].number_format == "0.0%"
+        assert briefing["B26"].value == "Sisa Budget (IDR)"
+        assert briefing["D26"].value == '=IFERROR(D23-D24,"")'
+        # Remark (left) + Public Area (right).
+        assert briefing["B28"].value == "4. REMARK / FOLLOW UP"
+        assert briefing["B29"].value == "Check corridor lighting"
+        assert "B29:D34" in {str(cell_range) for cell_range in briefing.merged_cells.ranges}
+        assert briefing["F28"].value == "7. PROJECT PUBLIC AREA | HARI INI"
+        assert briefing["F29"].value == "Project / Area"
+        assert briefing["F30"].value == "Lobby"
+        assert briefing["G30"].value == "Polish floor"
+        assert briefing.print_area == "'Briefing'!$A$1:$I$54"
         assert workbook["PA Matrix"]["C4"].value == "Brushing area loading dock & cleaning gutter"
         assert workbook["PA Matrix"]["D4"].value is None
         assert "Daily PA" in workbook.sheetnames
@@ -1008,13 +1051,24 @@ class TestDailyRoomCost:
         )
         workbook = openpyxl.load_workbook(BytesIO(exported), data_only=False)
 
-        assert workbook["Briefing"]["B4"].value.date().isoformat() == "2026-10-31"
-        assert "$35" in workbook["Briefing"]["B7"].value
+        assert workbook["Briefing"]["B6"].value.date().isoformat() == "2026-10-31"
+        assert "$35" in workbook["Briefing"]["D6"].value
         assert workbook["Room Cost MTD"]["A35"].value.date().isoformat() == "2026-10-31"
         assert workbook["Room Cost MTD"]["B35"].value == 0.74
         assert workbook["Room Cost MTD"]["C35"].value == 81
         assert workbook["Daily Linen Cost MTD"]["A35"].value.date().isoformat() == "2026-10-31"
         assert workbook["Daily Linen Cost MTD"]["B35"].value == 3000
+
+    def test_morning_briefing_template_without_budget_shows_empty_state(self):
+        briefing_date = (datetime.now() - timedelta(days=1)).date()
+        exported = create_morning_briefing_template(
+            briefing_date.strftime("%Y-%m"),
+            sr_budget=None,
+        )
+        workbook = openpyxl.load_workbook(BytesIO(exported), data_only=False)
+        briefing = workbook["Briefing"]
+        assert briefing["D23"].value == "Belum diatur"
+        assert briefing["D24"].value.startswith("=SUM('SR Total MTD'!")
 
 
 class TestPerRoomMetrics:
@@ -1046,6 +1100,36 @@ class TestPerRoomMetrics:
 
         assert pd.isna(cat_ratio.iloc[0]["Actual_Per_Room"])
         assert pd.isna(item_ratio.iloc[0]["Qty_Per_100_Rooms"])
+
+
+class TestSrBudgetMetrics:
+    def test_prorates_budget_and_normalizes_per_room(self):
+        from data.calculator import calculate_sr_budget_metrics
+
+        bm = calculate_sr_budget_metrics(
+            "2026-12", actual_spend=20_000_000.0, budget=57_516_828.0,
+            room_nights_mtd=3500, elapsed_days=7,
+        )
+
+        assert bm["days_in_month"] == 31
+        assert bm["daily_budget"] == pytest.approx(57_516_828 / 31)
+        assert bm["budget_to_date"] == pytest.approx(57_516_828 / 31 * 7)
+        assert bm["utilization_pct"] == pytest.approx(20_000_000 / 57_516_828 * 100)
+        assert bm["pace_pct"] == pytest.approx(20_000_000 / (57_516_828 / 31 * 7) * 100)
+        assert bm["projected_room_nights"] == pytest.approx(3500 / 7 * 31)
+        assert bm["budget_per_room"] == pytest.approx(57_516_828 / 15500)
+        assert bm["actual_per_room"] == pytest.approx(20_000_000 / 3500)
+        assert bm["variance_per_room"] > 0
+        assert bm["status"] == "Over Pace"
+
+    def test_zero_budget_yields_nan_pace(self):
+        from data.calculator import calculate_sr_budget_metrics
+
+        bm = calculate_sr_budget_metrics("2026-12", 1000.0, 0.0, 0, 7)
+
+        assert pd.isna(bm["pace_pct"])
+        assert pd.isna(bm["budget_per_room"])
+        assert bm["status"] == "No budget set"
 
 class TestPerRoomTrendAndSpikes:
     def test_trend_computes_per_room_ratios(self):

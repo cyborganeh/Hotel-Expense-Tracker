@@ -13,9 +13,18 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pandas as pd
 import openpyxl
 from openpyxl.formula.translate import Translator
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from ui.security import sanitize_excel_value
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "HK MB TEMPLATE.xlsx"
+
+# Dashboard palette for the generated 'Briefing' sheet.
+_NAVY = "1F2A44"
+_ACCENT = "2F6DB5"
+_CARD = "F4F6FA"
+_SOFT = "EAF1FA"
+_BORDER = "D7DEE8"
+_MUTED = "6B7684"
 
 
 def _date_text(value) -> str:
@@ -98,6 +107,7 @@ def create_morning_briefing_template(
     daily_cost_data: pd.DataFrame | None = None,
     manual_data_by_date: dict | None = None,
     guest_laundry_data: pd.DataFrame | None = None,
+    sr_budget: float | None = None,
 ) -> bytes:
     """Fill the user's workbook without adding or rearranging workbook content."""
     try:
@@ -132,32 +142,21 @@ def create_morning_briefing_template(
     if workbook.sheetnames != expected_sheets:
         raise ValueError("The shared morning briefing template has an unexpected sheet layout.")
 
-    briefing = workbook["Briefing"]
-    briefing["A2"] = f"Daily operational summary | {month} | MTD details are in the supporting sheets"
-    briefing["B4"] = briefing_date
-    briefing["B4"].number_format = "dd mmm yyyy"
     last_room_cost_row = 4 + days_in_month
-    briefing["B6"] = None
-    briefing["B7"] = f'=IFERROR(INDEX(\'Room Cost MTD\'!$B$5:$B${last_room_cost_row},MATCH($B$4,\'Room Cost MTD\'!$A$5:$A${last_room_cost_row},0)),"")'
-    briefing["B7"].number_format = "0.00%"
-    briefing["B8"] = f'=IFERROR(INDEX(\'Room Cost MTD\'!$C$5:$C${last_room_cost_row},MATCH($B$4,\'Room Cost MTD\'!$A$5:$A${last_room_cost_row},0)),"")'
-    briefing["B8"].number_format = "#,##0"
-    for row, column in ((14, "D"), (15, "E"), (16, "F"), (17, "G")):
-        briefing.cell(row, 2, f'=IFERROR(INDEX(\'Room Cost MTD\'!${column}$5:${column}${last_room_cost_row},MATCH($B$4,\'Room Cost MTD\'!$A$5:$A${last_room_cost_row},0))/INDEX(\'Room Cost MTD\'!$C$5:$C${last_room_cost_row},MATCH($B$4,\'Room Cost MTD\'!$A$5:$A${last_room_cost_row},0)),"")')
-    briefing["C13"] = "Biaya Per Kamar (MTD)"
-    briefing["C13"]._style = copy(briefing["B13"]._style)
-    mtd_room_cost_row = 4 + briefing_date.day
-    for row, column in ((14, "D"), (15, "E"), (16, "F"), (17, "G")):
-        briefing.cell(row, 3, f'=IFERROR(SUM(\'Room Cost MTD\'!${column}$5:${column}${mtd_room_cost_row})/SUM(\'Room Cost MTD\'!$C$5:$C${mtd_room_cost_row}),"")')
-        briefing.cell(row, 3).number_format = "#,##0"
-    briefing["C18"] = "=B14+C15+C16+C17"
-    briefing["C18"].number_format = "#,##0"
-    for column, source_column in ((1, "B"), (2, "C"), (3, "D")):
-        briefing.cell(23, column, f'=IFERROR(INDEX(\'Guest Laundry MTD\'!${source_column}$5:${source_column}${last_room_cost_row},MATCH($B$4,\'Guest Laundry MTD\'!$A$5:$A${last_room_cost_row},0)),"")')
-    briefing["A22"] = "Rooms"
-    briefing["A23"] = ""
-    briefing["B10"] = _safe_text(operation_data.get("Staff_Incharge"))
-    briefing["A47"] = _safe_text(operation_data.get("Remarks"))
+    summary = {
+        "month": month,
+        "briefing_date": briefing_date,
+        "last_room_cost_row": last_room_cost_row,
+        "mtd_room_cost_row": 4 + briefing_date.day,
+        "staff_count": None,
+        "incharge": _safe_text(operation_data.get("Staff_Incharge")),
+        "remark": _safe_text(operation_data.get("Remarks")),
+        "rooms_text": "",
+        "ra_rows": [],
+        "pa_rows": [],
+        "sr_budget": _number(sr_budget),
+        "sr_last_row": None,
+    }
 
     sr_sheet = workbook["SR Total MTD"]
     sr_sheet["A2"] = f"Morning Briefing | {month} | Masukkan satu baris per voucher atau item SR; total MTD dihitung otomatis."
@@ -174,6 +173,7 @@ def create_morning_briefing_template(
             sr_sheet.cell(row, 2, _safe_text(entry.get("SR_Number")))
             sr_sheet.cell(row, 3, _safe_text(entry.get("Category")))
             sr_sheet.cell(row, 4, _number(entry.get("Total")))
+    summary["sr_last_row"] = sr_sheet.max_row
 
     saved_rows = {}
     if daily_cost_data is not None and not daily_cost_data.empty and "Date" in daily_cost_data.columns:
@@ -250,15 +250,10 @@ def create_morning_briefing_template(
                     for room in _safe_text(imported_laundry.get("Room_Numbers")).split(",")
                     if room.strip()
                 ]
-                briefing["A23"] = "\n".join(
+                summary["rooms_text"] = "\n".join(
                     ", ".join(room_numbers[index:index + 3])
                     for index in range(0, len(room_numbers), 3)
                 )
-                alignment = copy(briefing["A23"].alignment)
-                alignment.wrap_text = True
-                briefing["A23"].alignment = alignment
-                if room_numbers:
-                    briefing.row_dimensions[23].height = max(briefing.row_dimensions[23].height or 0, 15 * ((len(room_numbers) + 2) // 3))
         else:
             laundry_data = manual_data_by_date.get(date_key, {}) or {}
             laundry_entries = laundry_data.get("Entries", pd.DataFrame())
@@ -275,38 +270,31 @@ def create_morning_briefing_template(
         if not entries.empty and "Entry_Type" in entries:
             ra_records.extend((report_date, entry) for _, entry in entries.loc[entries["Entry_Type"] == "ra"].iterrows())
 
-    # Briefing 'PROJECT RA | HARI INI': A=Staff_Name, B=Description, C=Section,
-    # D='{Room_Credit} Room' + Notes. Rows 28-33 hold the operation-day RA entries.
-    for row in range(28, 34):
-        for column in range(1, 5):
-            briefing.cell(row, column).value = None
+    # Dashboard 'PROJECT RA | HARI INI': Staff, Activity, Section, Credit/Notes.
     operation_ra = [entry for report_date, entry in ra_records if report_date == operation_date]
-    for row, entry in zip(range(28, 34), operation_ra):
-        briefing.cell(row, 1, _safe_text(entry.get("Staff_Name")))
-        briefing.cell(row, 2, _safe_text(entry.get("Description")))
-        briefing.cell(row, 3, _safe_text(entry.get("Section")))
+    for entry in operation_ra:
         credit = _number(entry.get("Room_Credit"))
         credit_text = f"{int(credit)} Room" if credit is not None and credit == int(credit) else (f"{credit} Room" if credit is not None else "")
         notes = _safe_text(entry.get("Notes"))
-        briefing.cell(row, 4, " — ".join(filter(None, [credit_text, notes])))
+        summary["ra_rows"].append((
+            _safe_text(entry.get("Staff_Name")),
+            _safe_text(entry.get("Description")),
+            _safe_text(entry.get("Section")),
+            " — ".join(filter(None, [credit_text, notes])),
+        ))
     unique_staff = {_safe_text(entry.get("Staff_Name")) for _, entry in ra_records if _safe_text(entry.get("Staff_Name"))}
-    briefing["B9"] = len(unique_staff) if unique_staff else None
+    summary["staff_count"] = len(unique_staff) if unique_staff else None
 
     project_entries = operation_data.get("Entries", pd.DataFrame())
     if not project_entries.empty and "Entry_Type" in project_entries:
         project_entries = project_entries.loc[project_entries["Entry_Type"] == "project_pa"]
-    # PA rows merge vertically in two-row blocks; write merge anchors (A,B,C)
-    # plus column D, which is never merged.
-    for row in range(37, 43):
-        briefing.cell(row, 4).value = None
-    for row in (37, 39, 41):
-        for column in (1, 2, 3):
-            briefing.cell(row, column).value = None
-    for row, (_, entry) in zip((37, 39, 41), project_entries.iterrows() if not project_entries.empty else []):
-        briefing.cell(row, 1, _safe_text(entry.get("Area")))
-        briefing.cell(row, 2, _safe_text(entry.get("Description")))
-        briefing.cell(row, 3, _safe_text(entry.get("Unit")))
-        briefing.cell(row, 4, _safe_text(entry.get("Notes")))
+    for _, entry in project_entries.iterrows():
+        summary["pa_rows"].append((
+            _safe_text(entry.get("Area")),
+            _safe_text(entry.get("Description")),
+            _safe_text(entry.get("Unit")),
+            _safe_text(entry.get("Notes")),
+        ))
 
     checklist = workbook["PA Matrix"]
     checklist["D2"] = datetime(month_start.year, month_start.month, 1)
@@ -315,6 +303,258 @@ def create_morning_briefing_template(
         for column in range(4, min(35, checklist.max_column + 1)):
             checklist.cell(row, column).value = None
 
+    # Replace the template's already-filled 'Briefing' sheet with a generated
+    # dashboard so the printed page stays consistent for every month.
+    _build_briefing_dashboard(workbook, summary)
+
+
     output = BytesIO()
     workbook.save(output)
     return _preserve_extension_xml(template_bytes, output.getvalue())
+
+
+def _build_briefing_dashboard(workbook, summary: dict) -> None:
+    """Build the 'Briefing' sheet as a two-panel operational dashboard.
+
+    Mirrors the approved redesign:
+      - top KPI band (rows 5-7)
+      - left panel:  1. Room Cost, 2. Drop N Go Laundry, 3. SR Budget, 4. Remark
+      - right panel: 5. Manpower / Section, 6. Project RA, 7. Public Area
+    """
+    ws = workbook["Briefing"]
+
+    # Reset the sheet.
+    for merge_range in list(ws.merged_cells.ranges):
+        ws.unmerge_cells(str(merge_range))
+    for row in ws.iter_rows():
+        for cell in row:
+            cell.value = None
+            cell.style = "Normal"
+    ws.print_area = None
+
+    # Palette (approved redesign)
+    NAVY = "1B365D"
+    TEAL = "0F766E"
+    MINT = "F0FDFA"
+    AMBER = "FFFBEB"
+    ZEBRA = "F8FAFC"
+    TOTAL_FILL = "E2E8F0"
+    WHITE = "FFFFFF"
+
+    # Data anchors
+    last_row = summary["last_room_cost_row"]          # 4 + days_in_month
+    mtd_row = summary["mtd_room_cost_row"]
+    sr_last_row = summary["sr_last_row"] or last_row
+    budget = summary["sr_budget"]
+
+    def room_index(col):
+        # INDEX/LOOKUP over a Room Cost MTD column for the date in B6.
+        return (
+            f"INDEX('Room Cost MTD'!${col}$5:${col}${last_row},"
+            f"MATCH($B$6,'Room Cost MTD'!$A$5:$A${last_row},0))"
+        )
+
+    def laundry_index(col):
+        return (
+            f"INDEX('Guest Laundry MTD'!${col}$5:${col}${last_row},"
+            f"MATCH($B$6,'Guest Laundry MTD'!$A$5:$A${last_row},0))"
+        )
+
+    def put(r, c, value, font=None, fill=None, align=None, fmt=None, wrap=False, border=False):
+        cell = ws.cell(r, c, value)
+        if font:
+            cell.font = font
+        if fill:
+            cell.fill = PatternFill("solid", fgColor=fill)
+        if align:
+            cell.alignment = Alignment(horizontal=align, vertical="center", wrap_text=wrap)
+        if fmt:
+            cell.number_format = fmt
+        if border:
+            edge = Side(style="thin", color="D9E2EC")
+            cell.border = Border(left=edge, right=edge, top=edge, bottom=edge)
+        return cell
+
+    def merge(r1, c1, r2, c2):
+        ws.merge_cells(start_row=r1, start_column=c1, end_row=r2, end_column=c2)
+
+    # Fonts
+    title_font = Font(size=14, bold=True, color=WHITE)
+    sub_font = Font(size=10, color="D9E2EC")
+    sec_font = Font(size=11, bold=True, color=WHITE)
+    hdr_font = Font(size=9, bold=True, color=WHITE)
+    lbl_font = Font(size=9, bold=True, color=NAVY)
+    val_font = Font(size=12, bold=True, color=NAVY)
+    body_font = Font(size=10, color="1F2937")
+    total_font = Font(size=10, bold=True, color=NAVY)
+
+    # ---- Title bar (rows 2-3) ----
+    merge(2, 2, 2, 9)
+    put(2, 2, "MORNING BRIEFING — HOUSEKEEPING OPERATIONAL SUMMARY", title_font, NAVY, "left")
+    merge(3, 2, 3, 9)
+    put(3, 2, f"Daily Operational Summary  |  Periode: {summary['month']}", sub_font, NAVY, "left")
+
+    # ---- KPI band (rows 5-7) ----
+    for r in (5, 6, 7):
+        for c in (2, 3, 4, 6, 7, 8, 9):
+            put(r, c, None, fill=MINT, border=True)
+    put(5, 2, "TANGGAL DATA (KEMARIN)", lbl_font, MINT, "center")
+    put(5, 3, "TANGGAL OPERASIONAL", lbl_font, MINT, "center")
+    put(5, 4, "OCCUPANCY SEMALAM", lbl_font, MINT, "center")
+    merge(5, 6, 5, 7)
+    put(5, 6, "ROOM SOLD (SEMALAM)", lbl_font, MINT, "center")
+    merge(5, 8, 5, 9)
+    put(5, 8, "UTILISASI SR BUDGET (MTD)", lbl_font, MINT, "center")
+
+    put(6, 2, summary["briefing_date"], val_font, AMBER, "center", fmt="dd mmm yyyy")
+    put(6, 3, "=B6+1", val_font, MINT, "center", fmt="dd mmm yyyy")
+    put(6, 4, f"=IFERROR({room_index('B')},\"\")", val_font, MINT, "center", fmt="0.00%")
+    merge(6, 6, 6, 7)
+    put(6, 6, f"=IFERROR({room_index('C')},\"\")", val_font, MINT, "center", fmt="#,##0")
+    merge(6, 8, 6, 9)
+    put(6, 8, "=IFERROR(D25,\"\")", val_font, MINT, "center", fmt="0.0%")
+
+    put(7, 2, "Input tanggal acuan", Font(size=9, color="334155"), MINT, "center")
+    put(7, 3, "Otomatis (+1 hari)", Font(size=9, color="334155"), MINT, "center")
+    put(7, 4, "Room Cost MTD", Font(size=9, color="334155"), MINT, "center")
+    merge(7, 6, 7, 7)
+    put(7, 6, "Kamar terjual kemarin", Font(size=9, color="334155"), MINT, "center")
+    merge(7, 8, 7, 9)
+    put(7, 8, "Sisa: Lihat panel SR Budget", Font(size=9, color="334155"), MINT, "center")
+
+    # ---- Section header helper ----
+    def section(r, left_span, right_span, left_text, right_text):
+        merge(r, left_span[0], r, left_span[1])
+        put(r, left_span[0], left_text, sec_font, TEAL, "left")
+        if right_span is not None:
+            merge(r, right_span[0], r, right_span[1])
+            put(r, right_span[0], right_text, sec_font, TEAL, "left")
+
+    # ================= LEFT PANEL =================
+    # ---- 1. ROOM COST (rows 9-16) ----
+    section(9, (2, 4), (6, 9), "1. ROOM COST | DETAIL HARI KEMARIN", "5. MANPOWER & SECTION ASSIGNMENT (HARI INI)")
+    for c, text, align in ((2, "Komponen Biaya", "left"), (3, "Kemarin / Kamar (IDR)", "right"), (4, "MTD / Kamar (IDR)", "right")):
+        put(10, c, text, hdr_font, NAVY, align)
+    for c, text, align in ((6, "Supervisor", "left"), (7, "Room Attendant", "left"), (8, "Section / Floor", "center"), (9, "Credit / Amount", "center")):
+        put(10, c, text, hdr_font, NAVY, align)
+
+    components = [
+        ("SR Supplies / kamar", "D"),
+        ("Air / kamar", "E"),
+        ("Listrik / kamar", "F"),
+        ("Linen / kamar", "G"),
+    ]
+    zebra = [WHITE, ZEBRA, WHITE, ZEBRA]
+    for i, (name, col) in enumerate(components, start=11):
+        fill = zebra[i - 11]
+        put(i, 2, name, body_font, fill, "left", border=True)
+        put(i, 3, f"=IFERROR({room_index(col)}/{room_index('C')},\"\")", body_font, fill, "right", fmt="#,##0", border=True)
+        put(i, 4, (
+            f"=IFERROR(SUM('Room Cost MTD'!${col}$5:${col}${mtd_row})"
+            f"/SUM('Room Cost MTD'!$C$5:$C${mtd_row}),\"\")"
+        ), body_font, fill, "right", fmt="#,##0", border=True)
+
+    # Manpower / section assignment rows (from RA data, up to 5 rows)
+    ra_rows = summary["ra_rows"]
+    manpower = []
+    for staff, activity, section_val, notes in ra_rows[:5]:
+        manpower.append((staff, "", section_val, notes))
+    while len(manpower) < 5:
+        manpower.append(("", "", "", ""))
+    for k, (sup, att, sec, credit) in enumerate(manpower):
+        r = 11 + k
+        fill = zebra[k % 4]
+        put(r, 6, sup, body_font, fill, "left", border=True)
+        put(r, 7, att, body_font, fill, "left", border=True)
+        put(r, 8, sec, body_font, fill, "center", border=True)
+        put(r, 9, credit, body_font, fill, "center", fmt="#,##0", border=True)
+
+    # TOTAL row + summary
+    for c, text in ((2, "TOTAL ROOM COST / KAMAR"),):
+        put(15, c, text, total_font, TOTAL_FILL, "left", border=True)
+    put(15, 3, "=IF(COUNT(C11:C14)<4,"",SUM(C11:C14))", total_font, TOTAL_FILL, "right", fmt="#,##0", border=True)
+    put(15, 4, "=IF(COUNT(D11:D14)<4,"",SUM(D11:D14))", total_font, TOTAL_FILL, "right", fmt="#,##0", border=True)
+    put(16, 6, "Jumlah Staff RA:", total_font, TOTAL_FILL, "left")
+    put(16, 7, '=COUNTA(G11:G15)&" Orang"', total_font, TOTAL_FILL, "left")
+    put(16, 8, "Total Credit:", total_font, TOTAL_FILL, "right")
+    put(16, 9, "=COUNTA(I11:I15)", total_font, TOTAL_FILL, "center", fmt="#,##0")
+
+    # ---- 2. DROP N GO LAUNDRY (rows 17-19) ----
+    section(17, (2, 4), (6, 9), "2. DROP N GO LAUNDRY | HARI KEMARIN", "6. PROJECT RA | HARI INI")
+    put(18, 2, "Rooms (Sold)", hdr_font, NAVY, "center")
+    put(18, 3, "Laundry Cost (IDR)", hdr_font, NAVY, "right")
+    put(18, 4, "Cost / Room (IDR)", hdr_font, NAVY, "right")
+    for c, text, align in ((6, "Project / Room", "left"), (7, "Project / Activity", "left"), (8, "Section / Floor", "center"), (9, "Notes", "left")):
+        put(18, c, text, hdr_font, NAVY, align)
+
+    put(19, 2, f"=IFERROR({laundry_index('B')},\"\")", body_font, WHITE, "center", fmt="#,##0", border=True)
+    put(19, 3, f"=IFERROR({laundry_index('C')},\"\")", body_font, WHITE, "right", fmt="#,##0", border=True)
+    put(19, 4, f"=IFERROR({laundry_index('D')},\"\")", body_font, WHITE, "right", fmt="#,##0", border=True)
+
+    # ---- 3. SR BUDGET (rows 21-26) ----
+    section(21, (2, 4), None, "3. SR BUDGET | MTD", "")
+    merge(22, 2, 22, 3)
+    put(22, 2, "Deskripsi Budget", hdr_font, NAVY, "left")
+    put(22, 4, "Nilai / Persentase", hdr_font, NAVY, "right")
+
+    budget_rows = [
+        ("Budget Bulan Ini (IDR)", budget if budget is not None else "Belum diatur", WHITE, "#,##0", False),
+        ("Actual SR (MTD) (IDR)", f"=SUM('SR Total MTD'!$D$5:$D${sr_last_row})", ZEBRA, "#,##0", False),
+        ("Utilisasi Budget (%)", '=IFERROR(D24/D23,"")', TOTAL_FILL, "0.0%", True),
+        ("Sisa Budget (IDR)", '=IFERROR(D23-D24,"")', TOTAL_FILL, "#,##0", True),
+    ]
+    for k, (desc, value, fill, fmt, bold) in enumerate(budget_rows):
+        r = 23 + k
+        merge(r, 2, r, 3)
+        put(r, 2, desc, total_font if bold else body_font, fill, "left", border=True)
+        put(r, 4, value, total_font if bold else body_font, fill, "right", fmt=fmt, border=True)
+
+    # ---- 4. REMARK (rows 28-34) ----
+    merge(28, 2, 28, 4)
+    put(28, 2, "4. REMARK / FOLLOW UP", sec_font, NAVY, "left")
+    merge(29, 2, 34, 4)
+    put(29, 2, summary["remark"], body_font, AMBER, "left", wrap=True, border=True)
+
+    # ================= RIGHT PANEL =================
+    # ---- 5/6/7 headers + data (interleaved above) ----
+    # Project RA rows (rows 19-26 right panel)
+    ra_pad = ra_rows[:8]
+    while len(ra_pad) < 8:
+        ra_pad.append(("", "", "", ""))
+    ra_fill = [WHITE, ZEBRA] * 4
+    for k, (staff, activity, sec, notes) in enumerate(ra_pad):
+        r = 19 + k
+        fill = ra_fill[k % 8]
+        put(r, 6, staff, body_font, fill, "left", border=True)
+        put(r, 7, activity, body_font, fill, "left", border=True)
+        put(r, 8, sec, body_font, fill, "center", border=True)
+        put(r, 9, notes, body_font, fill, "left", border=True)
+    # Shorten rows 20 (spacer-like in reference)
+    ws.row_dimensions[20].height = 10
+
+    # ---- 7. PROJECT PUBLIC AREA (rows 28-34 right) ----
+    merge(28, 6, 28, 9)
+    put(28, 6, "7. PROJECT PUBLIC AREA | HARI INI", sec_font, TEAL, "left")
+    for c, text, align in ((6, "Project / Area", "left"), (7, "Description", "left"), (8, "Unit", "center"), (9, "Notes", "left")):
+        put(29, c, text, hdr_font, NAVY, align)
+    pa_rows = summary["pa_rows"]
+    pa_pad = pa_rows[:5]
+    while len(pa_pad) < 5:
+        pa_pad.append(("", "", "", ""))
+    pa_fill = [WHITE, ZEBRA] * 3
+    for k, (area, desc, unit, notes) in enumerate(pa_pad):
+        r = 30 + k
+        fill = pa_fill[k % 6]
+        put(r, 6, area, body_font, fill, "left", border=True)
+        put(r, 7, desc, body_font, fill, "left", border=True)
+        put(r, 8, unit, body_font, fill, "center", border=True)
+        put(r, 9, notes, body_font, fill, "left", border=True)
+
+    # ---- Column widths / row heights / print area ----
+    widths = {"A": 2.5, "B": 25, "C": 18, "D": 18, "E": 3, "F": 24, "G": 22, "H": 15, "I": 22}
+    for col, w in widths.items():
+        ws.column_dimensions[col].width = w
+    heights = {2: 26, 3: 18, 5: 18, 6: 24, 7: 18, 9: 22, 10: 22, 11: 20, 12: 20, 13: 20, 14: 20, 15: 22, 16: 22, 17: 22, 18: 22, 19: 22, 21: 22, 22: 22, 23: 21, 24: 21, 25: 21, 26: 21, 28: 22, 29: 22, 30: 21, 31: 21, 32: 21, 33: 21, 34: 21}
+    for r, h in heights.items():
+        ws.row_dimensions[r].height = h
+    ws.print_area = "A1:I54"
