@@ -11,11 +11,9 @@ import os
 import streamlit as st
 
 import ui_components
-from data.months import get_default_data_dir, discover_month_folders
+from data.months import get_default_data_dir
 from ui.auth import require_auth, logout_button
 from ui.security import validate_data_dir
-from views.monthly_tracker import render_monthly_tracker
-from views.sr_separator import render_sr_separator
 
 
 def _get_logo_path() -> str:
@@ -306,15 +304,16 @@ if os.path.exists(BASE_REVIEW_DIR):
     if data_dir_error:
         st.sidebar.error(data_dir_error)
 
-MONTH_FOLDERS = discover_month_folders(BASE_REVIEW_DIR)
-has_local_folder = os.path.exists(BASE_REVIEW_DIR)
-
 # ---------------------------------------------------------------------------
 # Sidebar navigation
 # ---------------------------------------------------------------------------
 app_mode = st.sidebar.radio(
     "Application Mode",
-    ["💰 Monthly Expense Tracker", "📦 Stock Request (SR) Separator"],
+    [
+        "💰 Monthly Expense Tracker",
+        "📦 Stock Request (SR) Separator",
+        "📊 Business Review Slide Maker",
+    ],
     index=0
 )
 st.sidebar.divider()
@@ -325,9 +324,14 @@ st.sidebar.divider()
 logout_button()
 
 # ---------------------------------------------------------------------------
-# Dispatch
+# Dispatch (lazy-import active view so unused heavy libraries don't slow startup)
 # ---------------------------------------------------------------------------
 if app_mode == "📦 Stock Request (SR) Separator":
+    from views.sr_separator import render_sr_separator
     render_sr_separator()
+elif app_mode == "📊 Business Review Slide Maker":
+    from views.business_review import render_business_review
+    render_business_review()
 else:
+    from views.monthly_tracker import render_monthly_tracker
     render_monthly_tracker()

@@ -72,12 +72,30 @@ def _sidebar_data_dir(base_dir: str, has_local: bool, folders: dict) -> tuple:
     return base_dir, has_local, folders
 
 
+@st.cache_data(show_spinner=False)
+def _cached_separated_excel(reconciled_data: dict, selected_month_name: str) -> bytes:
+    """Cache separated Excel generation across Streamlit reruns for identical datasets."""
+    return exporter.create_separated_excel(reconciled_data, selected_month_name)
+
+
+def _default_month_selection(folders: dict) -> list[str]:
+    """Default to the latest chronological month that has a DTB file."""
+    ordered = sorted_month_folders(folders)
+    if not ordered:
+        return []
+    for label, path, _ in reversed(ordered):
+        if parser.find_month_files(path).get("dtb"):
+            return [label]
+    return [ordered[-1][0]]
+
+
 def _load_selected_months(folders: dict) -> tuple:
     """Load data from selected local month folders."""
+    ordered_labels = [lbl for lbl, _, _ in sorted_month_folders(folders)] or list(folders.keys())
     selected_months = st.sidebar.multiselect(
         "Choose Month(s) to Load",
-        options=list(folders.keys()),
-        default=list(folders.keys())
+        options=ordered_labels,
+        default=_default_month_selection(folders),
     )
     if not selected_months:
         st.sidebar.warning(
@@ -697,20 +715,25 @@ def _render_mom_comparison(folders: dict, selected_month_name: str, reconciled_d
         if not mom_previous_files['dtb']:
             ui_components.render_empty_state("Previous month data not found for MoM comparison.")
         else:
-            if (selected_month_name == mom_current_name
-                    and mom_current_files['dtb']):
-                cur_dtb = parser.parse_detail_trial_balance(mom_current_files['dtb'])
-                cur_is = parser.parse_income_statement(mom_current_files['is_mtd']) if mom_current_files['is_mtd'] else pd.DataFrame()
-                cur_cons = parser.parse_consumption_report(mom_current_files['consumption']) if mom_current_files['consumption'] else pd.DataFrame()
-                cur_rec = matcher.reconcile_monthly_expenses(cur_dtb, cur_is, cur_cons)
+            if selected_month_name == mom_current_name and reconciled_data is not None:
+                cur_rec = reconciled_data
+            elif mom_current_files['dtb']:
+                cur_rec = cached_reconcile_month(
+                    mom_current_files['dtb'],
+                    mom_current_files['is_mtd'],
+                    mom_current_files['consumption'],
+                    mom_current_name,
+                )
             else:
                 cur_rec = reconciled_data
 
             with st.spinner("Calculating MoM trends..."):
-                j_dtb = parser.parse_detail_trial_balance(mom_previous_files['dtb'])
-                j_is = parser.parse_income_statement(mom_previous_files['is_mtd']) if mom_previous_files['is_mtd'] else pd.DataFrame()
-                j_cons = parser.parse_consumption_report(mom_previous_files['consumption']) if mom_previous_files['consumption'] else pd.DataFrame()
-                j_rec = matcher.reconcile_monthly_expenses(j_dtb, j_is, j_cons)
+                j_rec = cached_reconcile_month(
+                    mom_previous_files['dtb'],
+                    mom_previous_files['is_mtd'],
+                    mom_previous_files['consumption'],
+                    mom_previous_name,
+                )
 
             if cur_rec['metrics']['transaction_count'] == 0 or j_rec['metrics']['transaction_count'] == 0:
                 ui_components.render_empty_state("Previous month data not found for MoM comparison.")
@@ -1072,7 +1095,12 @@ def _render_per_room_trend(folders, selected_month_name, cat_df, item_df, room_n
     )
 
 
-def _render_export(reconciled_data: dict, selected_month_name: str, trx_df: pd.DataFrame) -> bytes:
+def _render_export(
+    reconciled_data: dict,
+    selected_month_name: str,
+    trx_df: pd.DataFrame,
+    excel_bytes: bytes | None = None,
+) -> bytes:
     """Render Separated Excel & Export tab; return generated Excel bytes."""
     st.subheader("Separated Excel Workbooks & Downloads")
     st.markdown("""
@@ -1089,7 +1117,8 @@ def _render_export(reconciled_data: dict, selected_month_name: str, trx_df: pd.D
 
     st.divider()
 
-    excel_bytes = exporter.create_separated_excel(reconciled_data, selected_month_name)
+    if excel_bytes is None:
+        excel_bytes = _cached_separated_excel(reconciled_data, selected_month_name)
     safe_month = safe_filename(selected_month_name, default="Month")
 
     st.download_button(
@@ -1162,7 +1191,7 @@ def render_monthly_tracker() -> None:
     top_items = reconciled_data['top_cost_drivers']
     item_df = reconciled_data.get('item_summary', pd.DataFrame())
 
-    excel_bytes = exporter.create_separated_excel(reconciled_data, selected_month_name)
+    excel_bytes = _cached_separated_excel(reconciled_data, selected_month_name)
     with st.sidebar.expander("📥 Quick Export", expanded=False):
         st.sidebar.markdown("### 📥 Quick Export")
         safe_month = safe_filename(selected_month_name, default="Month")
@@ -1212,4 +1241,4 @@ def render_monthly_tracker() -> None:
         _render_mom_comparison(folders, selected_month_name, reconciled_data)
 
     with tab_export:
-        _render_export(reconciled_data, selected_month_name, trx_df)
+        _render_export(reconciled_data, selected_month_name, trx_df, excel_bytes=excel_bytes)

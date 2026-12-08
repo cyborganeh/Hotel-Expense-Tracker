@@ -284,8 +284,9 @@ def parse_detail_trial_balance(dtb_path: str, filter_prefix: Optional[str] = '03
     """
     logger.info(f"Parsing Detail Trial Balance: {dtb_path}")
     
+    wb = None
     try:
-        wb = openpyxl.load_workbook(dtb_path, data_only=True)
+        wb = openpyxl.load_workbook(dtb_path, data_only=True, read_only=True)
         ws = wb.active
         transactions = []
         current_acct_code = None
@@ -358,6 +359,9 @@ def parse_detail_trial_balance(dtb_path: str, filter_prefix: Optional[str] = '03
     except Exception as e:
         logger.error(f"Error parsing Detail Trial Balance: {e}")
         raise
+    finally:
+        if wb is not None:
+            wb.close()
 
 
 def parse_consumption_report(cons_path: str) -> pd.DataFrame:
@@ -367,8 +371,9 @@ def parse_consumption_report(cons_path: str) -> pd.DataFrame:
     """
     logger.info(f"Parsing Consumption Report: {cons_path}")
     
+    wb = None
     try:
-        wb = openpyxl.load_workbook(cons_path, data_only=True)
+        wb = openpyxl.load_workbook(cons_path, data_only=True, read_only=True)
         items = []
     except Exception as e:
         logger.error(f"Error loading Consumption Report workbook: {e}")
@@ -394,96 +399,100 @@ def parse_consumption_report(cons_path: str) -> pd.DataFrame:
     if not target_sheets:
         target_sheets = wb.sheetnames
 
-    for sname in target_sheets:
-        ws = wb[sname]
-        is_guest_supplies = "GUEST" in sname.upper()
-        current_acct_section = "0352200 Guest Supplies" if is_guest_supplies else "General HK"
+    if wb is not None:
+        try:
+            for sname in target_sheets:
+                ws = wb[sname]
+                is_guest_supplies = "GUEST" in sname.upper()
+                current_acct_section = "0352200 Guest Supplies" if is_guest_supplies else "General HK"
 
-        # Default standard 2026 column indices:
-        # 0: Date, 1: No Trx, 2: Dept, 3: Process, 4: Type, 5: Item, 6: Qty, 7: Unit, 8: Price, 9: Amount
-        col_map = {
-            'date': 0, 'voucher': 1, 'dept': 2, 'process': 3,
-            'type': 4, 'item': 5, 'qty': 6, 'unit': 7,
-            'price': 8, 'amount': 9
-        }
-        date_col_found = False
+                # Default standard 2026 column indices:
+                # 0: Date, 1: No Trx, 2: Dept, 3: Process, 4: Type, 5: Item, 6: Qty, 7: Unit, 8: Price, 9: Amount
+                col_map = {
+                    'date': 0, 'voucher': 1, 'dept': 2, 'process': 3,
+                    'type': 4, 'item': 5, 'qty': 6, 'unit': 7,
+                    'price': 8, 'amount': 9
+                }
+                date_col_found = False
 
-        for row in ws.iter_rows(values_only=True):
-            if not row or not any(row):
-                continue
+                for row in ws.iter_rows(values_only=True):
+                    if not row or not any(row):
+                        continue
 
-            # Detect header row and update column mappings if applicable
-            row_str = [str(c).upper().strip() if c is not None else '' for c in row]
-            if any('DATE' in c for c in row_str) and any('ITEM' in c or 'TRX' in c for c in row_str):
-                for idx, col_name in enumerate(row_str):
-                    if 'DATE' in col_name and not date_col_found:
-                        col_map['date'] = idx
-                        date_col_found = True
-                    elif 'TRX' in col_name or 'VOUCHER' in col_name:
-                        col_map['voucher'] = idx
-                    elif 'DEPT' in col_name:
-                        col_map['dept'] = idx
-                    elif 'PROCESS' in col_name:
-                        col_map['process'] = idx
-                    elif 'TYPE' in col_name:
-                        col_map['type'] = idx
-                    elif 'ITEM' in col_name:
-                        col_map['item'] = idx
-                    elif 'QTY' in col_name or 'QUANTITY' in col_name:
-                        col_map['qty'] = idx
-                    elif 'UNIT' in col_name or 'SATUAN' in col_name:
-                        col_map['unit'] = idx
-                    elif 'PRICE' in col_name or 'HARGA' in col_name:
-                        col_map['price'] = idx
-                    elif 'AMOUNT' in col_name or 'AMMOUNT' in col_name:
-                        col_map['amount'] = idx
-                continue
+                    # Detect header row and update column mappings if applicable
+                    row_str = [str(c).upper().strip() if c is not None else '' for c in row]
+                    if any('DATE' in c for c in row_str) and any('ITEM' in c or 'TRX' in c for c in row_str):
+                        for idx, col_name in enumerate(row_str):
+                            if 'DATE' in col_name and not date_col_found:
+                                col_map['date'] = idx
+                                date_col_found = True
+                            elif 'TRX' in col_name or 'VOUCHER' in col_name:
+                                col_map['voucher'] = idx
+                            elif 'DEPT' in col_name:
+                                col_map['dept'] = idx
+                            elif 'PROCESS' in col_name:
+                                col_map['process'] = idx
+                            elif 'TYPE' in col_name:
+                                col_map['type'] = idx
+                            elif 'ITEM' in col_name:
+                                col_map['item'] = idx
+                            elif 'QTY' in col_name or 'QUANTITY' in col_name:
+                                col_map['qty'] = idx
+                            elif 'UNIT' in col_name or 'SATUAN' in col_name:
+                                col_map['unit'] = idx
+                            elif 'PRICE' in col_name or 'HARGA' in col_name:
+                                col_map['price'] = idx
+                            elif 'AMOUNT' in col_name or 'AMMOUNT' in col_name:
+                                col_map['amount'] = idx
+                        continue
 
-            val0 = _safe_str(row, col_map.get('date', 0))
+                    val0 = _safe_str(row, col_map.get('date', 0))
 
-            # Detect section header in HK sheet (e.g. '03-52010 Uniforms')
-            if '03-' in val0:
-                current_acct_section = val0
-                continue
+                    # Detect section header in HK sheet (e.g. '03-52010 Uniforms')
+                    if '03-' in val0:
+                        current_acct_section = val0
+                        continue
 
-            # Detect transaction line (starts with date YYYY-MM-DD)
-            if re.match(r'^\d{4}-\d{2}-\d{2}', val0):
-                if len(row) < 4:
-                    continue
+                    # Detect transaction line (starts with date YYYY-MM-DD)
+                    if re.match(r'^\d{4}-\d{2}-\d{2}', val0):
+                        if len(row) < 4:
+                            continue
 
-                trx_date = val0[:10]
-                trx_no = _safe_str(row, col_map.get('voucher'))
-                dept = _safe_str(row, col_map.get('dept'))
-                process = _safe_str(row, col_map.get('process'))
-                trx_type = _safe_str(row, col_map.get('type'))
-                item_name = _safe_str(row, col_map.get('item'))
-                qty = _safe_float(row, col_map.get('qty'))
-                unit = _safe_str(row, col_map.get('unit'))
-                price = _safe_float(row, col_map.get('price'))
-                amount = _safe_float(row, col_map.get('amount'))
+                        trx_date = val0[:10]
+                        trx_no = _safe_str(row, col_map.get('voucher'))
+                        dept = _safe_str(row, col_map.get('dept'))
+                        process = _safe_str(row, col_map.get('process'))
+                        trx_type = _safe_str(row, col_map.get('type'))
+                        item_name = _safe_str(row, col_map.get('item'))
+                        qty = _safe_float(row, col_map.get('qty'))
+                        unit = _safe_str(row, col_map.get('unit'))
+                        price = _safe_float(row, col_map.get('price'))
+                        amount = _safe_float(row, col_map.get('amount'))
 
-                # Real item lines must have an item name
-                if not item_name:
-                    continue
+                        # Real item lines must have an item name
+                        if not item_name:
+                            continue
 
-                # Derive clean item title (strip prefix digits like 974059-Cleo -> Cleo)
-                clean_name = re.sub(r'^\d+[\s\-_]+', '', item_name)
+                        # Derive clean item title (strip prefix digits like 974059-Cleo -> Cleo)
+                        clean_name = re.sub(r'^\d+[\s\-_]+', '', item_name)
 
-                items.append({
-                    'Date': trx_date,
-                    'Voucher_No': trx_no,
-                    'Department': dept,
-                    'Process': process,
-                    'Type': trx_type,
-                    'Item_Code_Name': item_name,
-                    'Item_Name': clean_name,
-                    'Qty': qty,
-                    'Unit': unit,
-                    'Unit_Price': price,
-                    'Amount': amount,
-                    'Sheet': sname,
-                    'Section': current_acct_section
-                })
+                        items.append({
+                            'Date': trx_date,
+                            'Voucher_No': trx_no,
+                            'Department': dept,
+                            'Process': process,
+                            'Type': trx_type,
+                            'Item_Code_Name': item_name,
+                            'Item_Name': clean_name,
+                            'Qty': qty,
+                            'Unit': unit,
+                            'Unit_Price': price,
+                            'Amount': amount,
+                            'Sheet': sname,
+                            'Section': current_acct_section
+                        })
+        finally:
+            wb.close()
 
     return pd.DataFrame(items)
 

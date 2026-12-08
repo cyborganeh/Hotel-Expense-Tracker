@@ -11,7 +11,7 @@ import hashlib
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import openpyxl
 import pandas as pd
@@ -97,6 +97,15 @@ def _connect_room_cost_database(storage_dir: Optional[str] = None) -> sqlite3.Co
             status TEXT NOT NULL DEFAULT '',
             pic TEXT NOT NULL DEFAULT '',
             notes TEXT NOT NULL DEFAULT ''
+        )
+    """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS business_review_sections (
+            month TEXT NOT NULL,
+            section TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (month, section)
         )
     """)
     connection.commit()
@@ -436,4 +445,77 @@ def save_sr_budget(month: str, budget: float, storage_dir: Optional[str] = None)
         connection.commit()
     finally:
         connection.close()
+
+
+def save_business_review_section(
+    month: str,
+    section: str,
+    payload: Any,
+    storage_dir: Optional[str] = None,
+) -> None:
+    """Persist a Business Review section payload (JSON-serializable) for a YYYY-MM month."""
+    month_key = _month_key(month)
+    section_key = str(section).strip()
+    if not section_key:
+        raise ValueError("Business Review section key cannot be empty.")
+    serialized = json.dumps(payload, ensure_ascii=False, default=str)
+    connection = _connect_room_cost_database(storage_dir)
+    try:
+        connection.execute(
+            "INSERT OR REPLACE INTO business_review_sections "
+            "(month, section, payload_json, updated_at) "
+            "VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+            (month_key, section_key, serialized),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def load_business_review_section(
+    month: str,
+    section: str,
+    default: Any = None,
+    storage_dir: Optional[str] = None,
+) -> Any:
+    """Load a persisted Business Review section payload, or return default if unset."""
+    month_key = _month_key(month)
+    section_key = str(section).strip()
+    connection = _connect_room_cost_database(storage_dir)
+    try:
+        row = connection.execute(
+            "SELECT payload_json FROM business_review_sections WHERE month = ? AND section = ?",
+            (month_key, section_key),
+        ).fetchone()
+    finally:
+        connection.close()
+    if not row or not row[0]:
+        return default
+    try:
+        return json.loads(row[0])
+    except json.JSONDecodeError:
+        return default
+
+
+def load_all_business_review_sections(
+    month: str,
+    storage_dir: Optional[str] = None,
+) -> dict[str, Any]:
+    """Load all persisted Business Review sections for a YYYY-MM month."""
+    month_key = _month_key(month)
+    connection = _connect_room_cost_database(storage_dir)
+    try:
+        rows = connection.execute(
+            "SELECT section, payload_json FROM business_review_sections WHERE month = ?",
+            (month_key,),
+        ).fetchall()
+    finally:
+        connection.close()
+    result: dict[str, Any] = {}
+    for sec, raw in rows:
+        try:
+            result[sec] = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+    return result
 
